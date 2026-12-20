@@ -174,8 +174,8 @@ export default function SettingsPage() {
             <div className="ec-summary-chip">
               <small>Sample .env configuration</small>
               <pre className="ec-code-block" style={{ marginTop: "0.5rem" }}>
-{`VITE_API_BASE_URL=https://api.jervix.com
-# Or point to your standalone jervix-campaign-api server:
+{`VITE_API_BASE_URL=https://mailapi.jervix.com
+# Or point to your local dev server:
 # VITE_API_BASE_URL=http://localhost:4000
 VITE_USE_MOCK=false`}
               </pre>

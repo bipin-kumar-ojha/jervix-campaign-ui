@@ -34,7 +34,7 @@ When `VITE_USE_MOCK=true`, accounts, contacts, templates, and campaign history p
 
 ### Live API Mode
 
-Set `VITE_USE_MOCK=false` (default) and point `VITE_API_BASE_URL` to your API origin (e.g., `https://api.jervix.com` or your local `jervix-campaign-api` server at `http://localhost:4000`).
+Set `VITE_USE_MOCK=false` (default) and point `VITE_API_BASE_URL` to your API origin (default `https://mailapi.jervix.com`, or `http://localhost:4000` for local backend dev).
 
 See [API_CONTRACT.md](./API_CONTRACT.md) for the complete endpoint specification.
 

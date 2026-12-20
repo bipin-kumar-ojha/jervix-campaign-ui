@@ -2,7 +2,7 @@
 
 All authenticated endpoints accept `Authorization: Bearer <token>` and/or HTTP-only cookies (`credentials: "include"`).
 
-Base URL is configured via `VITE_API_BASE_URL` (default `https://api.jervix.com`).
+Base URL is configured via `VITE_API_BASE_URL` (default `https://mailapi.jervix.com`).
 Campaign routes automatically try `/api/v1/campaigns/*` first and fall back to `/api/campaigns/*` on `404`/`405`.
 
 ---

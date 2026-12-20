@@ -18,7 +18,7 @@ function resolveApiOrigin(): string {
       .replace(/\/api(\/v1)?$/i, "");
   }
 
-  return "https://api.jervix.com";
+  return "https://mailapi.jervix.com";
 }
 
 export const API_ORIGIN = resolveApiOrigin();
