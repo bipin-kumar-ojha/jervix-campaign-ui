@@ -1,0 +1,429 @@
+import {
+  apiRequest,
+  clearStoredSession,
+  getStoredSessionRaw,
+  notifyAuthChange,
+  SESSION_STORAGE_KEY,
+  USE_MOCK,
+  waitMock,
+} from "./httpClient";
+
+export interface AuthUser {
+  id: string;
+  name: string;
+  email: string;
+  companyName: string;
+  role: string;
+  defaultSenderName?: string;
+  defaultSenderEmail?: string;
+  createdAt?: string;
+}
+
+export interface AuthSession {
+  token: string | null;
+  user: AuthUser;
+  loggedInAt: string;
+  rememberMe: boolean;
+}
+
+export interface LoginPayload {
+  email: string;
+  password: string;
+  rememberMe?: boolean;
+}
+
+export interface RegisterPayload {
+  name: string;
+  companyName: string;
+  email: string;
+  password: string;
+}
+
+export interface UpdateProfilePayload {
+  name: string;
+  companyName: string;
+  defaultSenderName?: string;
+  defaultSenderEmail?: string;
+}
+
+const MOCK_USERS_KEY = "jervix_campaign_mock_users_v1";
+
+interface MockUserRecord extends AuthUser {
+  password: string;
+}
+
+function readMockUsers(): MockUserRecord[] {
+  try {
+    const raw = window.localStorage.getItem(MOCK_USERS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeMockUsers(users: MockUserRecord[]) {
+  try {
+    window.localStorage.setItem(MOCK_USERS_KEY, JSON.stringify(users));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function getSession(): AuthSession | null {
+  if (typeof window === "undefined") return null;
+  const stored = getStoredSessionRaw();
+  if (!stored) return null;
+
+  try {
+    const parsed = JSON.parse(stored.raw) as Partial<AuthSession> | null;
+    const email = parsed?.user?.email?.trim().toLowerCase();
+    if (!email) {
+      window.localStorage.removeItem(SESSION_STORAGE_KEY);
+      window.sessionStorage.removeItem(SESSION_STORAGE_KEY);
+      return null;
+    }
+
+    return {
+      token: typeof parsed?.token === "string" && parsed.token ? parsed.token : null,
+      user: {
+        id: parsed?.user?.id || `usr-${email}`,
+        name: parsed?.user?.name || email.split("@")[0],
+        email,
+        companyName: parsed?.user?.companyName || "My Workspace",
+        role: parsed?.user?.role || "owner",
+        defaultSenderName:
+          parsed?.user?.defaultSenderName ||
+          parsed?.user?.companyName ||
+          parsed?.user?.name ||
+          "Campaign Team",
+        defaultSenderEmail: parsed?.user?.defaultSenderEmail || email,
+        createdAt: parsed?.user?.createdAt,
+      },
+      loggedInAt: parsed?.loggedInAt || new Date().toISOString(),
+      rememberMe:
+        typeof parsed?.rememberMe === "boolean" ? parsed.rememberMe : stored.persistent,
+    };
+  } catch {
+    window.localStorage.removeItem(SESSION_STORAGE_KEY);
+    window.sessionStorage.removeItem(SESSION_STORAGE_KEY);
+    return null;
+  }
+}
+
+export function saveSession(session: AuthSession) {
+  if (typeof window === "undefined") return;
+  const serialized = JSON.stringify(session);
+  if (session.rememberMe) {
+    window.localStorage.setItem(SESSION_STORAGE_KEY, serialized);
+    window.sessionStorage.removeItem(SESSION_STORAGE_KEY);
+  } else {
+    window.sessionStorage.setItem(SESSION_STORAGE_KEY, serialized);
+    window.localStorage.removeItem(SESSION_STORAGE_KEY);
+  }
+  notifyAuthChange();
+}
+
+export function clearSession() {
+  clearStoredSession();
+}
+
+function normalizeUser(
+  raw: Record<string, unknown> | null,
+  fallback: { email: string; name?: string; companyName?: string }
+): AuthUser {
+  const email =
+    typeof raw?.email === "string" && raw.email.trim()
+      ? raw.email.trim().toLowerCase()
+      : fallback.email.trim().toLowerCase();
+
+  const companyName =
+    (typeof raw?.companyName === "string" && raw.companyName.trim()) ||
+    (typeof raw?.organizationName === "string" && raw.organizationName.trim()) ||
+    (typeof raw?.businessName === "string" && raw.businessName.trim()) ||
+    fallback.companyName ||
+    "My Workspace";
+
+  const name =
+    (typeof raw?.name === "string" && raw.name.trim()) ||
+    fallback.name ||
+    email.split("@")[0];
+
+  return {
+    id:
+      (typeof raw?._id === "string" && raw._id) ||
+      (typeof raw?.id === "string" && raw.id) ||
+      `usr-${Date.now()}`,
+    name,
+    email,
+    companyName,
+    role: typeof raw?.role === "string" && raw.role.trim() ? raw.role.trim() : "owner",
+    defaultSenderName:
+      (typeof raw?.defaultSenderName === "string" && raw.defaultSenderName.trim()) ||
+      companyName,
+    defaultSenderEmail:
+      (typeof raw?.defaultSenderEmail === "string" && raw.defaultSenderEmail.trim()) ||
+      email,
+    createdAt:
+      typeof raw?.createdAt === "string" ? raw.createdAt : new Date().toISOString(),
+  };
+}
+
+function extractAuthPayload(
+  payload: Record<string, unknown>,
+  fallback: { email: string; name?: string; companyName?: string }
+): { token: string | null; user: AuthUser } {
+  const nested =
+    payload.data && typeof payload.data === "object" && !Array.isArray(payload.data)
+      ? (payload.data as Record<string, unknown>)
+      : null;
+
+  const rawToken =
+    payload.token ||
+    payload.accessToken ||
+    nested?.token ||
+    nested?.accessToken ||
+    null;
+
+  const rawUser =
+    (payload.user && typeof payload.user === "object"
+      ? (payload.user as Record<string, unknown>)
+      : null) ||
+    (nested?.user && typeof nested.user === "object"
+      ? (nested.user as Record<string, unknown>)
+      : null);
+
+  return {
+    token: typeof rawToken === "string" && rawToken.length > 0 ? rawToken : null,
+    user: normalizeUser(rawUser, fallback),
+  };
+}
+
+export async function loginUser(payload: LoginPayload): Promise<AuthSession> {
+  const normalizedEmail = payload.email.trim().toLowerCase();
+  const rememberMe = payload.rememberMe !== false;
+  if (!normalizedEmail || !payload.password) {
+    throw new Error("Please enter both email and password.");
+  }
+
+  if (USE_MOCK) {
+    await waitMock(320);
+    const users = readMockUsers();
+    const matched = users.find((u) => u.email === normalizedEmail);
+    if (!matched || matched.password !== payload.password) {
+      throw new Error(
+        "Invalid email or password. Register a new account first if you haven't yet."
+      );
+    }
+    const { password: _, ...safeUser } = matched;
+    void _;
+    const session: AuthSession = {
+      token: `mock-token-${Date.now()}`,
+      user: safeUser,
+      loggedInAt: new Date().toISOString(),
+      rememberMe,
+    };
+    saveSession(session);
+    return session;
+  }
+
+  const res = await apiRequest(
+    "/api/v1/auth/login",
+    {
+      method: "POST",
+      body: JSON.stringify({
+        email: normalizedEmail,
+        password: payload.password,
+        rememberMe,
+      }),
+    },
+    { auth: false }
+  );
+
+  if (!res.ok) {
+    throw new Error(res.errorMessage || "Invalid email or password.");
+  }
+
+  const { token, user } = extractAuthPayload(res.data, { email: normalizedEmail });
+  const session: AuthSession = {
+    token,
+    user,
+    loggedInAt: new Date().toISOString(),
+    rememberMe,
+  };
+
+  saveSession(session);
+  return session;
+}
+
+export async function registerUser(payload: RegisterPayload): Promise<AuthSession> {
+  const name = payload.name.trim();
+  const companyName = payload.companyName.trim();
+  const normalizedEmail = payload.email.trim().toLowerCase();
+
+  if (!name) throw new Error("Full name is required.");
+  if (!companyName) throw new Error("Company or workspace name is required.");
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+    throw new Error("Please enter a valid work email address.");
+  }
+  if (payload.password.length < 8) {
+    throw new Error("Password must be at least 8 characters long.");
+  }
+
+  if (USE_MOCK) {
+    await waitMock(400);
+    const users = readMockUsers();
+    if (users.some((u) => u.email === normalizedEmail)) {
+      throw new Error("An account with this email already exists. Please sign in instead.");
+    }
+    const created: MockUserRecord = {
+      id: `usr-${Date.now()}`,
+      name,
+      email: normalizedEmail,
+      companyName,
+      role: "owner",
+      defaultSenderName: companyName,
+      defaultSenderEmail: normalizedEmail,
+      createdAt: new Date().toISOString(),
+      password: payload.password,
+    };
+    writeMockUsers([created, ...users]);
+    const { password: _, ...safeUser } = created;
+    void _;
+    const session: AuthSession = {
+      token: `mock-token-${Date.now()}`,
+      user: safeUser,
+      loggedInAt: new Date().toISOString(),
+      rememberMe: true,
+    };
+    saveSession(session);
+    return session;
+  }
+
+  const res = await apiRequest(
+    "/api/v1/auth/register",
+    {
+      method: "POST",
+      body: JSON.stringify({
+        name,
+        companyName,
+        organizationName: companyName,
+        email: normalizedEmail,
+        password: payload.password,
+      }),
+    },
+    { auth: false }
+  );
+
+  if (!res.ok) {
+    throw new Error(res.errorMessage || "Unable to create account. Please try again.");
+  }
+
+  const { token, user } = extractAuthPayload(res.data, {
+    email: normalizedEmail,
+    name,
+    companyName,
+  });
+
+  const session: AuthSession = {
+    token,
+    user,
+    loggedInAt: new Date().toISOString(),
+    rememberMe: true,
+  };
+
+  saveSession(session);
+  return session;
+}
+
+export async function getCurrentUser(): Promise<AuthUser | null> {
+  const existing = getSession();
+  if (!existing) return null;
+
+  if (USE_MOCK) {
+    return existing.user;
+  }
+
+  try {
+    const res = await apiRequest("/api/v1/auth/me", { method: "GET" });
+    if (!res.ok) return existing.user;
+
+    const { user } = extractAuthPayload(res.data, {
+      email: existing.user.email,
+      name: existing.user.name,
+      companyName: existing.user.companyName,
+    });
+
+    const updated: AuthSession = {
+      ...existing,
+      user,
+    };
+    saveSession(updated);
+    return user;
+  } catch {
+    return getSession()?.user || null;
+  }
+}
+
+export async function updateUserProfile(
+  payload: UpdateProfilePayload
+): Promise<AuthUser> {
+  const existing = getSession();
+  if (!existing) {
+    throw new Error("You must be signed in to update your profile.");
+  }
+
+  const nextUser: AuthUser = {
+    ...existing.user,
+    name: payload.name.trim() || existing.user.name,
+    companyName: payload.companyName.trim() || existing.user.companyName,
+    defaultSenderName:
+      payload.defaultSenderName?.trim() || existing.user.defaultSenderName,
+    defaultSenderEmail:
+      payload.defaultSenderEmail?.trim() || existing.user.defaultSenderEmail,
+  };
+
+  if (USE_MOCK) {
+    await waitMock(220);
+    const users = readMockUsers().map((u) =>
+      u.email === existing.user.email ? { ...u, ...nextUser } : u
+    );
+    writeMockUsers(users);
+    saveSession({ ...existing, user: nextUser });
+    return nextUser;
+  }
+
+  const res = await apiRequest("/api/v1/auth/profile", {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
+
+  if (!res.ok) {
+    if (res.status === 404 || res.status === 405) {
+      // Allow local sender defaults persistence if backend doesn't yet expose /profile
+      saveSession({ ...existing, user: nextUser });
+      return nextUser;
+    }
+    throw new Error(res.errorMessage || "Unable to update profile.");
+  }
+
+  const { user } = extractAuthPayload(res.data, {
+    email: nextUser.email,
+    name: nextUser.name,
+    companyName: nextUser.companyName,
+  });
+
+  saveSession({ ...existing, user });
+  return user;
+}
+
+export async function logoutUser(): Promise<void> {
+  try {
+    if (!USE_MOCK && getSession()) {
+      await apiRequest("/api/v1/auth/logout", { method: "POST" }).catch(() => null);
+    }
+  } finally {
+    clearSession();
+  }
+}
