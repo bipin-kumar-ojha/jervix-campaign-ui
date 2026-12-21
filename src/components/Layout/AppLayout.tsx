@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
 import {
   Bell,
+  CalendarClock,
   ChevronDown,
   FileCode2,
   History,
@@ -51,6 +52,15 @@ export default function AppLayout() {
     }
     if (q.toLowerCase().includes("temp") || q.toLowerCase().includes("html")) {
       navigate("/templates");
+    } else if (
+      q.toLowerCase().includes("follow") ||
+      q.toLowerCase().includes("outreach") ||
+      q.toLowerCase().includes("visit") ||
+      q.toLowerCase().includes("call") ||
+      q.toLowerCase().includes("insta") ||
+      q.toLowerCase().includes("linkedin")
+    ) {
+      navigate("/follow-ups");
     } else if (q.toLowerCase().includes("hist") || q.toLowerCase().includes("log")) {
       navigate("/history");
     } else {
@@ -110,6 +120,14 @@ export default function AppLayout() {
           >
             <Users size={17} />
             <span>Contacts &amp; Leads</span>
+          </NavLink>
+          <NavLink
+            to="/follow-ups"
+            className={({ isActive }) => `app-nav__link${isActive ? " is-active" : ""}`}
+            onClick={closeSidebar}
+          >
+            <CalendarClock size={17} />
+            <span>Client Follow-Ups</span>
           </NavLink>
 
           <div className="app-nav__label">Campaigns</div>

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import {
+  CalendarClock,
   CheckCircle2,
   Clock,
   FileCode2,
@@ -19,6 +20,11 @@ import {
   type CampaignLeadRecipient,
   type EmailTemplate,
 } from "../services/emailCampaignApi";
+import {
+  getFollowUpBucket,
+  getOfflineVisits,
+  type OfflineVisit,
+} from "../services/offlineVisitsApi";
 import { HistoryDetailModal } from "../components/Campaigns/CampaignModals";
 import { formatShortDate } from "../utils/csvParser";
 import "./DashboardPage.scss";
@@ -54,6 +60,7 @@ export default function DashboardPage() {
   const [leads, setLeads] = useState<CampaignLeadRecipient[]>([]);
   const [templates, setTemplates] = useState<EmailTemplate[]>([]);
   const [history, setHistory] = useState<CampaignHistoryRecord[]>([]);
+  const [visits, setVisits] = useState<OfflineVisit[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [activeRecord, setActiveRecord] = useState<CampaignHistoryRecord | null>(null);
@@ -62,14 +69,17 @@ export default function DashboardPage() {
     setLoading(true);
     setError(null);
     try {
-      const [fetchedLeads, fetchedTemplates, fetchedCampaigns] = await Promise.all([
-        getLeads(),
-        getTemplates(),
-        getCampaignHistory(),
-      ]);
+      const [fetchedLeads, fetchedTemplates, fetchedCampaigns, visitsRes] =
+        await Promise.all([
+          getLeads(),
+          getTemplates(),
+          getCampaignHistory(),
+          getOfflineVisits().catch(() => ({ visits: [] as OfflineVisit[], storageMode: "local" as const })),
+        ]);
       setLeads(fetchedLeads);
       setTemplates(fetchedTemplates);
       setHistory(fetchedCampaigns);
+      setVisits(visitsRes.visits);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to load workspace metrics.");
     } finally {
@@ -90,6 +100,16 @@ export default function DashboardPage() {
     const activeSending = history.filter((item) => item.status === "Sending");
     return { totalRecipients, totalSent, totalFailed, deliveryRate, activeSending };
   }, [history]);
+
+  const upcomingFollowUps = useMemo(() => {
+    return visits
+      .filter((v) => {
+        const bucket = getFollowUpBucket(v);
+        return bucket === "overdue" || bucket === "today" || bucket === "upcoming";
+      })
+      .sort((a, b) => a.followUpDate.localeCompare(b.followUpDate))
+      .slice(0, 4);
+  }, [visits]);
 
   const handleOpenRecord = async (record: CampaignHistoryRecord) => {
     setActiveRecord(record);
@@ -129,6 +149,10 @@ export default function DashboardPage() {
             <Link to="/contacts" className="dash-hero-btn dash-hero-btn--ghost">
               <UserPlus size={15} />
               <span>Add Contact</span>
+            </Link>
+            <Link to="/follow-ups" className="dash-hero-btn dash-hero-btn--ghost">
+              <CalendarClock size={15} />
+              <span>Client Follow-Ups</span>
             </Link>
             <Link to="/history" className="dash-hero-btn dash-hero-btn--ghost">
               <Send size={15} />
@@ -375,6 +399,62 @@ export default function DashboardPage() {
                     <span className="dash-pill dash-pill--sending">Sending</span>
                   </div>
                 ))}
+              </div>
+            )}
+          </article>
+
+          {/* Client outreach follow-ups (separate from campaign contacts) */}
+          <article className="dash-panel">
+            <div className="dash-panel__head">
+              <div>
+                <span className="dash-panel__kicker">Client Outreach</span>
+                <h2>Upcoming follow-ups</h2>
+              </div>
+              <Link to="/follow-ups" className="dash-view-all">
+                View all →
+              </Link>
+            </div>
+
+            {upcomingFollowUps.length === 0 ? (
+              <div className="dash-empty-box">
+                <span className="dash-empty-box__icon">
+                  <CalendarClock size={17} />
+                </span>
+                <div className="dash-empty-box__text">
+                  <strong>No pending follow-ups</strong>
+                  <span>Call, email, social, and meeting follow-ups appear here separately from campaign contacts.</span>
+                </div>
+              </div>
+            ) : (
+              <div className="dash-mini-list">
+                {upcomingFollowUps.map((visit) => {
+                  const bucket = getFollowUpBucket(visit);
+                  return (
+                    <Link
+                      key={visit.id}
+                      to="/follow-ups"
+                      className="dash-mini-row"
+                    >
+                      <div className="dash-mini-row__main">
+                        <strong>{visit.businessName}</strong>
+                        <span>
+                          {visit.contactPerson} · {visit.channel || "Phone Call"} ·{" "}
+                          {bucket === "overdue"
+                            ? `Overdue (${formatShortDate(visit.followUpDate)})`
+                            : bucket === "today"
+                              ? "Due Today"
+                              : `Follow-up ${formatShortDate(visit.followUpDate)}`}
+                        </span>
+                      </div>
+                      <span
+                        className="dash-mini-row__action"
+                        style={bucket === "overdue" ? { color: "#dc2626" } : undefined}
+                      >
+                        {bucket === "overdue" ? "Urgent" : "Open"}
+                      </span>
+                    </Link>
+                  );
+                })}
               </div>
             )}
           </article>

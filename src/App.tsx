@@ -7,6 +7,7 @@ import RegisterPage from "./pages/Auth/RegisterPage";
 import DashboardPage from "./pages/DashboardPage";
 import CampaignsPage from "./pages/CampaignsPage";
 import ContactsPage from "./pages/ContactsPage";
+import OfflineVisitsPage from "./pages/OfflineVisitsPage";
 import TemplatesLibraryPage from "./pages/TemplatesLibraryPage";
 import TemplateStudioPage from "./pages/TemplateStudioPage";
 import HistoryPage from "./pages/HistoryPage";
@@ -39,6 +40,8 @@ export default function App() {
             <Route path="/campaigns" element={<CampaignsPage />} />
             <Route path="/compose" element={<Navigate to="/campaigns?tab=compose" replace />} />
             <Route path="/contacts" element={<ContactsPage />} />
+            <Route path="/follow-ups" element={<OfflineVisitsPage />} />
+            <Route path="/visits" element={<Navigate to="/follow-ups" replace />} />
             <Route path="/templates" element={<TemplatesLibraryPage />} />
             <Route path="/templates/new" element={<TemplateStudioPage />} />
             <Route path="/templates/:id/edit" element={<TemplateStudioPage />} />
