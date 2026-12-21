@@ -55,13 +55,21 @@ export default function RegisterPage() {
 
     setSubmitting(true);
     try {
-      await register({
+      const result = await register({
         name: name.trim(),
         companyName: companyName.trim(),
         email: normalizedEmail,
         password,
       });
-      navigate("/dashboard", { replace: true });
+      navigate("/pending-approval", {
+        replace: true,
+        state: {
+          email: result.email,
+          name: result.name,
+          companyName: result.companyName,
+          message: result.message,
+        },
+      });
     } catch (err) {
       setError(
         err instanceof Error

@@ -14,9 +14,18 @@ export interface AuthUser {
   email: string;
   companyName: string;
   role: string;
+  approvalStatus?: string;
   defaultSenderName?: string;
   defaultSenderEmail?: string;
   createdAt?: string;
+}
+
+export interface RegisterResult {
+  status: "pending" | "approved";
+  message: string;
+  email: string;
+  name: string;
+  companyName: string;
 }
 
 export interface AuthSession {
@@ -159,6 +168,16 @@ function normalizeUser(
     email,
     companyName,
     role: typeof raw?.role === "string" && raw.role.trim() ? raw.role.trim() : "owner",
+    approvalStatus:
+      typeof raw?.approvalStatus === "string"
+        ? raw.approvalStatus.trim().toLowerCase()
+        : typeof raw?.status === "string"
+          ? raw.status.trim().toLowerCase()
+          : raw?.isApproved === false
+            ? "pending"
+            : raw?.isApproved === true
+              ? "approved"
+              : undefined,
     defaultSenderName:
       (typeof raw?.defaultSenderName === "string" && raw.defaultSenderName.trim()) ||
       companyName,
@@ -216,6 +235,16 @@ export async function loginUser(payload: LoginPayload): Promise<AuthSession> {
         "Invalid email or password. Register a new account first if you haven't yet."
       );
     }
+    if (matched.approvalStatus === "pending") {
+      throw new Error(
+        "Your account is under review. Please check your email later for approval confirmation, then come back and log in."
+      );
+    }
+    if (matched.approvalStatus === "rejected") {
+      throw new Error(
+        "Your registration was not approved. Please contact support for assistance."
+      );
+    }
     const { password: _, ...safeUser } = matched;
     void _;
     const session: AuthSession = {
@@ -246,6 +275,19 @@ export async function loginUser(payload: LoginPayload): Promise<AuthSession> {
   }
 
   const { token, user } = extractAuthPayload(res.data, { email: normalizedEmail });
+
+  // Prevent login if backend returns a pending/unapproved user payload
+  if (user.approvalStatus === "pending") {
+    throw new Error(
+      "Your account is under review. Please check your email later for approval confirmation, then come back and log in."
+    );
+  }
+  if (user.approvalStatus === "rejected") {
+    throw new Error(
+      "Your registration was not approved. Please contact support for assistance."
+    );
+  }
+
   const session: AuthSession = {
     token,
     user,
@@ -257,7 +299,7 @@ export async function loginUser(payload: LoginPayload): Promise<AuthSession> {
   return session;
 }
 
-export async function registerUser(payload: RegisterPayload): Promise<AuthSession> {
+export async function registerUser(payload: RegisterPayload): Promise<RegisterResult> {
   const name = payload.name.trim();
   const companyName = payload.companyName.trim();
   const normalizedEmail = payload.email.trim().toLowerCase();
@@ -271,6 +313,9 @@ export async function registerUser(payload: RegisterPayload): Promise<AuthSessio
     throw new Error("Password must be at least 8 characters long.");
   }
 
+  const defaultPendingMessage =
+    "Your account is under review. Please check your email later for confirmation, then come back and log in once approved.";
+
   if (USE_MOCK) {
     await waitMock(400);
     const users = readMockUsers();
@@ -283,22 +328,20 @@ export async function registerUser(payload: RegisterPayload): Promise<AuthSessio
       email: normalizedEmail,
       companyName,
       role: "owner",
+      approvalStatus: "pending",
       defaultSenderName: companyName,
       defaultSenderEmail: normalizedEmail,
       createdAt: new Date().toISOString(),
       password: payload.password,
     };
     writeMockUsers([created, ...users]);
-    const { password: _, ...safeUser } = created;
-    void _;
-    const session: AuthSession = {
-      token: `mock-token-${Date.now()}`,
-      user: safeUser,
-      loggedInAt: new Date().toISOString(),
-      rememberMe: true,
+    return {
+      status: "pending",
+      message: defaultPendingMessage,
+      email: normalizedEmail,
+      name,
+      companyName,
     };
-    saveSession(session);
-    return session;
   }
 
   const res = await apiRequest(
@@ -320,21 +363,23 @@ export async function registerUser(payload: RegisterPayload): Promise<AuthSessio
     throw new Error(res.errorMessage || "Unable to create account. Please try again.");
   }
 
-  const { token, user } = extractAuthPayload(res.data, {
+  // Never create an authenticated session immediately after registration.
+  // Accounts stay under review until approved by an admin.
+  clearSession();
+
+  const serverMessage =
+    typeof res.data.message === "string" &&
+    res.data.message.toLowerCase().includes("review")
+      ? res.data.message.trim()
+      : defaultPendingMessage;
+
+  return {
+    status: "pending",
+    message: serverMessage,
     email: normalizedEmail,
     name,
     companyName,
-  });
-
-  const session: AuthSession = {
-    token,
-    user,
-    loggedInAt: new Date().toISOString(),
-    rememberMe: true,
   };
-
-  saveSession(session);
-  return session;
 }
 
 export async function getCurrentUser(): Promise<AuthUser | null> {
@@ -354,6 +399,11 @@ export async function getCurrentUser(): Promise<AuthUser | null> {
       name: existing.user.name,
       companyName: existing.user.companyName,
     });
+
+    if (user.approvalStatus === "pending" || user.approvalStatus === "rejected") {
+      clearSession();
+      return null;
+    }
 
     const updated: AuthSession = {
       ...existing,

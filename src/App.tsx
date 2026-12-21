@@ -4,6 +4,7 @@ import ProtectedRoute from "./components/Auth/ProtectedRoute";
 import AppLayout from "./components/Layout/AppLayout";
 import LoginPage from "./pages/Auth/LoginPage";
 import RegisterPage from "./pages/Auth/RegisterPage";
+import AccountPendingPage from "./pages/Auth/AccountPendingPage";
 import DashboardPage from "./pages/DashboardPage";
 import CampaignsPage from "./pages/CampaignsPage";
 import ContactsPage from "./pages/ContactsPage";
@@ -27,6 +28,7 @@ export default function App() {
           <Route path="/" element={<HomeRedirect />} />
           <Route path="/login" element={<LoginPage />} />
           <Route path="/register" element={<RegisterPage />} />
+          <Route path="/pending-approval" element={<AccountPendingPage />} />
           <Route path="/unsubscribe" element={<UnsubscribePage />} />
 
           <Route

@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
-import { AlertCircle, Eye, EyeOff } from "lucide-react";
+import { AlertCircle, Clock, Eye, EyeOff } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import { USE_MOCK } from "../../services/httpClient";
 import "./AuthPages.scss";
@@ -86,12 +86,18 @@ export default function LoginPage() {
           )}
 
           <form className="auth-form" onSubmit={handleSubmit} noValidate>
-            {error && (
-              <div className="auth-alert" role="alert">
-                <AlertCircle size={17} />
-                <span>{error}</span>
-              </div>
-            )}
+            {error && (() => {
+              const isPending = /under review|pending|approv/i.test(error);
+              return (
+                <div
+                  className={`auth-alert${isPending ? " auth-alert--pending" : ""}`}
+                  role="alert"
+                >
+                  {isPending ? <Clock size={17} /> : <AlertCircle size={17} />}
+                  <span>{error}</span>
+                </div>
+              );
+            })()}
 
             <div className="auth-field">
               <label htmlFor="login-email">Email Address</label>

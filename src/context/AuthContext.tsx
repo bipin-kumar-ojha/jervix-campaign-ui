@@ -18,6 +18,7 @@ import {
   type AuthUser,
   type LoginPayload,
   type RegisterPayload,
+  type RegisterResult,
   type UpdateProfilePayload,
 } from "../services/authApi";
 import { AUTH_CHANGE_EVENT } from "../services/httpClient";
@@ -27,7 +28,7 @@ interface AuthContextValue {
   user: AuthUser | null;
   isAuthenticated: boolean;
   login: (payload: LoginPayload) => Promise<AuthSession>;
-  register: (payload: RegisterPayload) => Promise<AuthSession>;
+  register: (payload: RegisterPayload) => Promise<RegisterResult>;
   logout: () => Promise<void>;
   refreshProfile: () => Promise<AuthUser | null>;
   updateProfile: (payload: UpdateProfilePayload) => Promise<AuthUser>;
@@ -55,9 +56,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const register = useCallback(async (payload: RegisterPayload) => {
-    const next = await registerUser(payload);
-    setSession(next);
-    return next;
+    const result = await registerUser(payload);
+    // Keep user signed out until their account is approved
+    setSession(null);
+    return result;
   }, []);
 
   const logout = useCallback(async () => {

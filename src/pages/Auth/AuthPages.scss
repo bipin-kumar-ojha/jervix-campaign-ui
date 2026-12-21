@@ -187,6 +187,12 @@
     flex-shrink: 0;
     margin-top: 1px;
   }
+
+  &--pending {
+    background: #fffbeb;
+    border-color: #fde68a;
+    color: #92400e;
+  }
 }
 
 .auth-field {
@@ -352,4 +358,141 @@
   color: #64748b;
   font-size: 0.75rem;
   margin-top: -0.35rem;
+}
+
+/* ---------- Account Pending Review Page ---------- */
+.auth-pending-icon {
+  align-items: center;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  border-radius: 16px;
+  color: #d97706;
+  display: inline-flex;
+  height: 58px;
+  justify-content: center;
+  margin-bottom: 1.15rem;
+  width: 58px;
+}
+
+.auth-pending-badge {
+  align-items: center;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  border-radius: 999px;
+  color: #b45309;
+  display: inline-flex;
+  font-size: 0.72rem;
+  font-weight: 700;
+  gap: 0.35rem;
+  letter-spacing: 0.05em;
+  margin-bottom: 0.9rem;
+  padding: 0.25rem 0.7rem;
+  text-transform: uppercase;
+}
+
+.auth-pending-meta {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  display: grid;
+  gap: 0.6rem;
+  margin-top: 1.35rem;
+  padding: 0.9rem 1rem;
+
+  div {
+    align-items: center;
+    display: flex;
+    gap: 0.55rem;
+    justify-content: space-between;
+    font-size: 0.83rem;
+  }
+
+  span {
+    color: #64748b;
+    font-weight: 500;
+  }
+
+  strong {
+    color: #0f172a;
+    text-align: right;
+    word-break: break-word;
+  }
+}
+
+.auth-pending-steps {
+  display: grid;
+  gap: 0.72rem;
+  margin-top: 1.35rem;
+}
+
+.auth-pending-step {
+  align-items: center;
+  display: flex;
+  gap: 0.68rem;
+  font-size: 0.84rem;
+  color: #334155;
+
+  &__icon {
+    align-items: center;
+    border-radius: 999px;
+    display: inline-flex;
+    flex-shrink: 0;
+    height: 26px;
+    justify-content: center;
+    width: 26px;
+    background: #f1f5f9;
+    color: #64748b;
+  }
+
+  &.is-done {
+    color: #0f172a;
+    font-weight: 600;
+
+    .auth-pending-step__icon {
+      background: #ecfdf5;
+      color: #059669;
+    }
+  }
+
+  &.is-active {
+    color: #92400e;
+    font-weight: 600;
+
+    .auth-pending-step__icon {
+      background: #fef3c7;
+      color: #d97706;
+    }
+  }
+}
+
+.auth-pending-actions {
+  display: grid;
+  gap: 0.65rem;
+  margin-top: 1.65rem;
+
+  a {
+    text-decoration: none;
+  }
+}
+
+.auth-secondary-btn {
+  align-items: center;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  color: #334155;
+  cursor: pointer;
+  display: inline-flex;
+  font-size: 0.86rem;
+  font-weight: 600;
+  justify-content: center;
+  min-height: 42px;
+  padding: 0.6rem 1.15rem;
+  transition: background-color 150ms ease, border-color 150ms ease;
+
+  &:hover {
+    background: #f8fafc;
+    border-color: #94a3b8;
+    color: #0f172a;
+  }
 }
