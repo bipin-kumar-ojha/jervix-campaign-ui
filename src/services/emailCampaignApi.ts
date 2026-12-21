@@ -447,6 +447,8 @@ function writeLocal<T>(key: string, value: T) {
 }
 
 const LOCAL_PREVIEW_ASSETS: Record<string, string> = {
+  "https://www.jervix.com/assets/jervix-ai-blockchain-hero.jpg":
+    "/assets/jervix-ai-blockchain-hero.jpg",
   "https://www.jervix.com/assets/jervix-real-estate-hero.jpg":
     "/assets/jervix-real-estate-hero.jpg",
   "https://www.jervix.com/assets/jervix-patna-coaching-hero.jpg":
