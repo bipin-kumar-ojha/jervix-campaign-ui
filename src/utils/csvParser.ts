@@ -3,6 +3,11 @@ export interface CsvRecipientRow {
   name: string;
   email: string;
   businessName: string;
+  groups: string[];
+  website?: string;
+  phone?: string;
+  location?: string;
+  category?: string;
   valid: boolean;
 }
 
@@ -33,6 +38,14 @@ function parseCsvLine(line: string): string[] {
   return result;
 }
 
+function findHeaderIndex(headers: string[], candidates: string[]): number {
+  for (const candidate of candidates) {
+    const idx = headers.indexOf(candidate);
+    if (idx >= 0) return idx;
+  }
+  return -1;
+}
+
 export function parseRecipientsCsv(rawText: string): CsvRecipientRow[] {
   const lines = rawText
     .split(/\r?\n/)
@@ -47,17 +60,34 @@ export function parseRecipientsCsv(rawText: string): CsvRecipientRow[] {
     firstCells.includes("name") ||
     firstCells.includes("business_name") ||
     firstCells.includes("businessname") ||
-    firstCells.includes("company");
+    firstCells.includes("company") ||
+    firstCells.includes("group") ||
+    firstCells.includes("groups") ||
+    firstCells.includes("category") ||
+    firstCells.includes("website") ||
+    firstCells.includes("phone") ||
+    firstCells.includes("location");
 
   const startIndex = hasHeader ? 1 : 0;
-  const emailIdx = hasHeader ? Math.max(0, firstCells.indexOf("email")) : -1;
-  const nameIdx = hasHeader ? firstCells.indexOf("name") : -1;
+  const emailIdx = hasHeader ? findHeaderIndex(firstCells, ["email", "email_address"]) : -1;
+  const nameIdx = hasHeader ? findHeaderIndex(firstCells, ["name", "full_name", "contact_name"]) : -1;
   const bizIdx = hasHeader
-    ? Math.max(
-        firstCells.indexOf("business_name"),
-        firstCells.indexOf("businessname"),
-        firstCells.indexOf("company")
-      )
+    ? findHeaderIndex(firstCells, ["business_name", "businessname", "company", "organization"])
+    : -1;
+  const groupIdx = hasHeader
+    ? findHeaderIndex(firstCells, ["group", "groups", "tag", "tags"])
+    : -1;
+  const websiteIdx = hasHeader
+    ? findHeaderIndex(firstCells, ["website", "website_url", "url", "site"])
+    : -1;
+  const phoneIdx = hasHeader
+    ? findHeaderIndex(firstCells, ["phone", "phone_number", "mobile", "contact", "whatsapp"])
+    : -1;
+  const locationIdx = hasHeader
+    ? findHeaderIndex(firstCells, ["location", "city", "address", "area"])
+    : -1;
+  const categoryIdx = hasHeader
+    ? findHeaderIndex(firstCells, ["category", "business_category", "industry", "type"])
     : -1;
 
   const seenEmails = new Set<string>();
@@ -70,11 +100,21 @@ export function parseRecipientsCsv(rawText: string): CsvRecipientRow[] {
     let name = "";
     let email = "";
     let businessName = "";
+    let groupCell = "";
+    let website = "";
+    let phone = "";
+    let location = "";
+    let category = "";
 
     if (hasHeader && emailIdx >= 0) {
       email = (cells[emailIdx] || "").trim().toLowerCase();
       name = nameIdx >= 0 ? (cells[nameIdx] || "").trim() : "";
       businessName = bizIdx >= 0 ? (cells[bizIdx] || "").trim() : "";
+      groupCell = groupIdx >= 0 ? (cells[groupIdx] || "").trim() : "";
+      website = websiteIdx >= 0 ? (cells[websiteIdx] || "").trim() : "";
+      phone = phoneIdx >= 0 ? (cells[phoneIdx] || "").trim() : "";
+      location = locationIdx >= 0 ? (cells[locationIdx] || "").trim() : "";
+      category = categoryIdx >= 0 ? (cells[categoryIdx] || "").trim() : "";
     } else if (cells.length === 1) {
       const bracketMatch = cells[0].match(/^(.*?)<([^>]+)>$/);
       if (bracketMatch) {
@@ -93,15 +133,24 @@ export function parseRecipientsCsv(rawText: string): CsvRecipientRow[] {
         email = cells[0].trim().toLowerCase();
         name = (cells[1] || "").trim();
         businessName = (cells[2] || "").trim();
+        groupCell = (cells[3] || "").trim();
       } else {
         name = (cells[0] || "").trim();
         email = (cells[1] || "").trim().toLowerCase();
         businessName = (cells[2] || "").trim();
+        groupCell = (cells[3] || "").trim();
       }
     }
 
     if (!email || seenEmails.has(email)) continue;
     seenEmails.add(email);
+
+    const parsedGroups = groupCell
+      ? groupCell
+          .split(/[;|]/)
+          .map((g) => g.trim())
+          .filter(Boolean)
+      : [];
 
     const valid = EMAIL_PATTERN.test(email);
     rows.push({
@@ -109,6 +158,11 @@ export function parseRecipientsCsv(rawText: string): CsvRecipientRow[] {
       name: name || email.split("@")[0] || "Founder",
       email,
       businessName: businessName || "Your Business",
+      groups: parsedGroups,
+      website: website || undefined,
+      phone: phone || undefined,
+      location: location || undefined,
+      category: category || undefined,
       valid,
     });
   }
@@ -118,10 +172,10 @@ export function parseRecipientsCsv(rawText: string): CsvRecipientRow[] {
 
 export function downloadSampleCsv() {
   const sample = [
-    "name,email,business_name",
-    "Rohan Verma,rohan@finscalelabs.in,FinScale Labs",
-    "Ananya Sharma,ananya@medbridgecare.com,MedBridge Care",
-    "Vikramaditya Nair,vikram@nexalogistics.co.in,Nexa Freight & Logistics",
+    "name,email,business_name,group,website,phone,location,category",
+    "Rohan Verma,rohan@spicecourtbistro.in,Spice Court Bistro,Restaurant,https://spicecourtbistro.in,+91-9811012345,New Delhi,Fine Dining",
+    "Vikramaditya Nair,vikram@apexcoaching.in,Apex Career Institute,Institute,https://apexcoaching.in,+91-9833045678,Patna,Coaching Institute",
+    "Priya Deshmukh,priya@eduspark.org,EduSpark College,College,https://eduspark.org,+91-9844056789,Pune,Higher Education",
   ].join("\n");
   const blob = new Blob([sample], { type: "text/csv;charset=utf-8;" });
   const url = URL.createObjectURL(blob);

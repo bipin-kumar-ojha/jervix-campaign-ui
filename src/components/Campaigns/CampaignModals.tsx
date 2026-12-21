@@ -1,8 +1,11 @@
 import { useState, type FormEvent } from "react";
-import { X } from "lucide-react";
+import { FolderPlus, Trash2, Upload, X } from "lucide-react";
 import {
   applyPreviewMergeTags,
+  SUGGESTED_GROUP_NAMES,
   type CampaignHistoryRecord,
+  type CampaignLeadRecipient,
+  type ContactGroup,
   type EmailTemplate,
 } from "../../services/emailCampaignApi";
 
@@ -496,23 +499,66 @@ export function HistoryDetailModal({
 
 export function AddContactModal({
   saving,
+  groups,
+  defaultGroups = [],
   onClose,
+  onCreateGroupInline,
   onConfirm,
 }: {
   saving: boolean;
+  groups: ContactGroup[];
+  defaultGroups?: string[];
   onClose: () => void;
+  onCreateGroupInline: (name: string) => Promise<void>;
   onConfirm: (payload: {
     name: string;
     email: string;
     businessName: string;
     source: string;
+    groups: string[];
+    website?: string;
+    phone?: string;
+    location?: string;
+    category?: string;
   }) => Promise<void>;
 }) {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [businessName, setBusinessName] = useState("");
   const [source, setSource] = useState("Manual Entry");
+  const [website, setWebsite] = useState("");
+  const [phone, setPhone] = useState("");
+  const [location, setLocation] = useState("");
+  const [category, setCategory] = useState("");
+  const [selectedGroups, setSelectedGroups] = useState<string[]>(defaultGroups);
+  const [newGroupInput, setNewGroupInput] = useState("");
+  const [creatingGroup, setCreatingGroup] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const toggleGroup = (groupName: string) => {
+    setSelectedGroups((prev) =>
+      prev.includes(groupName)
+        ? prev.filter((item) => item !== groupName)
+        : [...prev, groupName]
+    );
+  };
+
+  const handleQuickAddGroup = async () => {
+    const trimmed = newGroupInput.trim();
+    if (!trimmed) return;
+    setCreatingGroup(true);
+    try {
+      await onCreateGroupInline(trimmed);
+      setSelectedGroups((prev) =>
+        prev.some((g) => g.toLowerCase() === trimmed.toLowerCase()) ? prev : [...prev, trimmed]
+      );
+      setNewGroupInput("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not create group.");
+    } finally {
+      setCreatingGroup(false);
+    }
+  };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -531,6 +577,11 @@ export function AddContactModal({
       email: cleanedEmail,
       businessName: businessName.trim() || "—",
       source: source.trim() || "Manual Entry",
+      groups: selectedGroups,
+      website: website.trim() || undefined,
+      phone: phone.trim() || undefined,
+      location: location.trim() || undefined,
+      category: category.trim() || undefined,
     });
   };
 
@@ -584,9 +635,95 @@ export function AddContactModal({
               type="text"
               value={businessName}
               onChange={(e) => setBusinessName(e.target.value)}
-              placeholder="e.g., MedBridge Care"
+              placeholder="e.g., Spice Court Bistro"
             />
           </label>
+
+          <div className="ec-meta-grid ec-meta-grid--two">
+            <label className="ec-field">
+              <span>Website (Optional)</span>
+              <input
+                type="url"
+                value={website}
+                onChange={(e) => setWebsite(e.target.value)}
+                placeholder="https://example.com"
+              />
+            </label>
+            <label className="ec-field">
+              <span>Phone (Optional)</span>
+              <input
+                type="tel"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                placeholder="+91-9811012345"
+              />
+            </label>
+            <label className="ec-field">
+              <span>Location (Optional)</span>
+              <input
+                type="text"
+                value={location}
+                onChange={(e) => setLocation(e.target.value)}
+                placeholder="e.g., New Delhi, Patna"
+              />
+            </label>
+            <label className="ec-field">
+              <span>Category (Optional)</span>
+              <input
+                type="text"
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+                placeholder="e.g., Fine Dining, Coaching"
+              />
+            </label>
+          </div>
+
+          <div className="ec-field">
+            <span>Assign to Group(s)</span>
+            <div className="ec-group-chip-picker">
+              {groups.length === 0 ? (
+                <small className="ec-muted-note">No groups yet — create one below.</small>
+              ) : (
+                groups.map((grp) => {
+                  const active = selectedGroups.includes(grp.name);
+                  return (
+                    <button
+                      key={grp.id}
+                      type="button"
+                      className={`ec-group-pick${active ? " is-active" : ""}`}
+                      onClick={() => toggleGroup(grp.name)}
+                    >
+                      {active ? "✓ " : "+ "}
+                      {grp.name}
+                    </button>
+                  );
+                })
+              )}
+            </div>
+            <div className="ec-inline-create">
+              <input
+                type="text"
+                value={newGroupInput}
+                onChange={(e) => setNewGroupInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    void handleQuickAddGroup();
+                  }
+                }}
+                placeholder="New group name (e.g., Restaurant)"
+              />
+              <button
+                type="button"
+                className="ec-btn ec-btn--secondary ec-btn--sm"
+                disabled={creatingGroup || !newGroupInput.trim()}
+                onClick={() => void handleQuickAddGroup()}
+              >
+                {creatingGroup ? "Adding..." : "Add Group"}
+              </button>
+            </div>
+          </div>
+
           <label className="ec-field">
             <span>Source</span>
             <input
@@ -610,6 +747,738 @@ export function AddContactModal({
             </button>
             <button type="submit" className="ec-btn ec-btn--primary" disabled={saving}>
               {saving ? "Adding..." : "Add Contact"}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+export function EditContactModal({
+  lead,
+  groups,
+  saving,
+  onClose,
+  onCreateGroupInline,
+  onConfirm,
+}: {
+  lead: CampaignLeadRecipient;
+  groups: ContactGroup[];
+  saving: boolean;
+  onClose: () => void;
+  onCreateGroupInline: (name: string) => Promise<void>;
+  onConfirm: (payload: {
+    name: string;
+    businessName: string;
+    source: string;
+    groups: string[];
+    website?: string;
+    phone?: string;
+    location?: string;
+    category?: string;
+  }) => Promise<void>;
+}) {
+  const [name, setName] = useState(lead.name);
+  const [businessName, setBusinessName] = useState(lead.businessName === "—" ? "" : lead.businessName);
+  const [source, setSource] = useState(lead.source || "Manual Entry");
+  const [website, setWebsite] = useState(lead.website || "");
+  const [phone, setPhone] = useState(lead.phone || "");
+  const [location, setLocation] = useState(lead.location || "");
+  const [category, setCategory] = useState(lead.category || "");
+  const [selectedGroups, setSelectedGroups] = useState<string[]>(lead.groups || []);
+  const [newGroup, setNewGroup] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  const toggleGroup = (groupName: string) => {
+    setSelectedGroups((prev) =>
+      prev.includes(groupName)
+        ? prev.filter((item) => item !== groupName)
+        : [...prev, groupName]
+    );
+  };
+
+  const handleAddInline = async () => {
+    const trimmed = newGroup.trim();
+    if (!trimmed) return;
+    try {
+      await onCreateGroupInline(trimmed);
+      setSelectedGroups((prev) =>
+        prev.some((g) => g.toLowerCase() === trimmed.toLowerCase()) ? prev : [...prev, trimmed]
+      );
+      setNewGroup("");
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not create group.");
+    }
+  };
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!name.trim()) {
+      setError("Contact name is required.");
+      return;
+    }
+    setError(null);
+    await onConfirm({
+      name: name.trim(),
+      businessName: businessName.trim() || "—",
+      source: source.trim() || "Manual Entry",
+      groups: selectedGroups,
+      website: website.trim() || undefined,
+      phone: phone.trim() || undefined,
+      location: location.trim() || undefined,
+      category: category.trim() || undefined,
+    });
+  };
+
+  return (
+    <div className="ec-modal-backdrop" role="presentation" onClick={onClose}>
+      <div
+        className="ec-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="ec-edit-contact-title"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="ec-modal__head">
+          <div>
+            <span className="ec-modal__kicker">Business Info</span>
+            <h2 id="ec-edit-contact-title">Edit Contact Details</h2>
+          </div>
+          <button
+            type="button"
+            className="ec-modal__close"
+            onClick={onClose}
+            aria-label="Close modal"
+          >
+            <X size={16} />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="ec-modal__body">
+          <div className="ec-summary-chip">
+            <small>Email (read-only)</small>
+            <strong>{lead.email}</strong>
+          </div>
+
+          <div className="ec-meta-grid ec-meta-grid--two">
+            <label className="ec-field">
+              <span>Full Name *</span>
+              <input
+                type="text"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+              />
+            </label>
+            <label className="ec-field">
+              <span>Business Name</span>
+              <input
+                type="text"
+                value={businessName}
+                onChange={(e) => setBusinessName(e.target.value)}
+                placeholder="e.g., Spice Court Bistro"
+              />
+            </label>
+            <label className="ec-field">
+              <span>Website (Optional)</span>
+              <input
+                type="url"
+                value={website}
+                onChange={(e) => setWebsite(e.target.value)}
+                placeholder="https://example.com"
+              />
+            </label>
+            <label className="ec-field">
+              <span>Phone (Optional)</span>
+              <input
+                type="tel"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                placeholder="+91-9811012345"
+              />
+            </label>
+            <label className="ec-field">
+              <span>Location (Optional)</span>
+              <input
+                type="text"
+                value={location}
+                onChange={(e) => setLocation(e.target.value)}
+                placeholder="e.g., New Delhi, Patna"
+              />
+            </label>
+            <label className="ec-field">
+              <span>Category (Optional)</span>
+              <input
+                type="text"
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+                placeholder="e.g., Fine Dining, Coaching"
+              />
+            </label>
+          </div>
+
+          <div className="ec-field">
+            <span>Group(s)</span>
+            <div className="ec-group-chip-picker">
+              {groups.map((grp) => {
+                const active = selectedGroups.includes(grp.name);
+                return (
+                  <button
+                    key={grp.id}
+                    type="button"
+                    className={`ec-group-pick${active ? " is-active" : ""}`}
+                    onClick={() => toggleGroup(grp.name)}
+                  >
+                    {active ? "✓ " : "+ "}
+                    {grp.name}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="ec-inline-create">
+              <input
+                type="text"
+                value={newGroup}
+                onChange={(e) => setNewGroup(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    void handleAddInline();
+                  }
+                }}
+                placeholder="Or create new group..."
+              />
+              <button
+                type="button"
+                className="ec-btn ec-btn--secondary ec-btn--sm"
+                disabled={!newGroup.trim()}
+                onClick={() => void handleAddInline()}
+              >
+                Add
+              </button>
+            </div>
+          </div>
+
+          <label className="ec-field">
+            <span>Source</span>
+            <input
+              type="text"
+              value={source}
+              onChange={(e) => setSource(e.target.value)}
+            />
+          </label>
+
+          {error && <div className="ec-inline-error">{error}</div>}
+
+          <div className="ec-modal__actions">
+            <button
+              type="button"
+              className="ec-btn ec-btn--ghost"
+              onClick={onClose}
+              disabled={saving}
+            >
+              Cancel
+            </button>
+            <button type="submit" className="ec-btn ec-btn--primary" disabled={saving}>
+              {saving ? "Saving..." : "Save Details"}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+export function ManageGroupsModal({
+  groups,
+  groupCounts,
+  onClose,
+  onCreateGroups,
+  onDeleteGroup,
+}: {
+  groups: ContactGroup[];
+  groupCounts: Record<string, number>;
+  onClose: () => void;
+  onCreateGroups: (names: string[]) => Promise<void>;
+  onDeleteGroup: (group: ContactGroup) => Promise<void>;
+}) {
+  const [input, setInput] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const existingLower = new Set(groups.map((g) => g.name.toLowerCase()));
+  const suggestions = SUGGESTED_GROUP_NAMES.filter(
+    (name) => !existingLower.has(name.toLowerCase())
+  );
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    const names = input
+      .split(/[,;\n]/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (names.length === 0) {
+      setError("Enter at least one group name (you can separate multiple with commas).");
+      return;
+    }
+    setError(null);
+    setSaving(true);
+    try {
+      await onCreateGroups(names);
+      setInput("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not create group(s).");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleQuickSuggest = async (name: string) => {
+    setError(null);
+    setSaving(true);
+    try {
+      await onCreateGroups([name]);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not create group.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDelete = async (group: ContactGroup) => {
+    setDeletingId(group.id);
+    try {
+      await onDeleteGroup(group);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not delete group.");
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  return (
+    <div className="ec-modal-backdrop" role="presentation" onClick={onClose}>
+      <div
+        className="ec-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="ec-manage-groups-title"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="ec-modal__head">
+          <div>
+            <span className="ec-modal__kicker">Audience Segmentation</span>
+            <h2 id="ec-manage-groups-title">Manage Contact Groups</h2>
+          </div>
+          <button
+            type="button"
+            className="ec-modal__close"
+            onClick={onClose}
+            aria-label="Close modal"
+          >
+            <X size={16} />
+          </button>
+        </div>
+
+        <div className="ec-modal__body">
+          <form onSubmit={handleSubmit} className="ec-field">
+            <span>Create One or Multiple Groups (comma-separated)</span>
+            <div className="ec-inline-create">
+              <input
+                type="text"
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                placeholder="e.g., Restaurant, Institute, College"
+                autoFocus
+              />
+              <button
+                type="submit"
+                className="ec-btn ec-btn--primary ec-btn--sm"
+                disabled={saving}
+              >
+                <FolderPlus size={14} />
+                <span>{saving ? "Adding..." : "Create"}</span>
+              </button>
+            </div>
+          </form>
+
+          {suggestions.length > 0 && (
+            <div className="ec-field">
+              <span>Quick Add Suggestions</span>
+              <div className="ec-group-chip-picker">
+                {suggestions.map((name) => (
+                  <button
+                    key={name}
+                    type="button"
+                    className="ec-group-pick"
+                    disabled={saving}
+                    onClick={() => void handleQuickSuggest(name)}
+                  >
+                    + {name}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {error && <div className="ec-inline-error">{error}</div>}
+
+          <div className="ec-field">
+            <span>Your Groups ({groups.length})</span>
+            {groups.length === 0 ? (
+              <div className="ec-summary-chip">
+                <small>No groups created yet. Add groups like Restaurant, Institute, or College above.</small>
+              </div>
+            ) : (
+              <div className="ec-group-manage-list">
+                {groups.map((grp) => (
+                  <div className="ec-group-manage-row" key={grp.id}>
+                    <div>
+                      <strong>{grp.name}</strong>
+                      <small>{groupCounts[grp.name.toLowerCase()] || 0} contacts</small>
+                    </div>
+                    <button
+                      type="button"
+                      className="ec-btn ec-btn--danger ec-btn--icon"
+                      disabled={deletingId === grp.id}
+                      onClick={() => void handleDelete(grp)}
+                      aria-label={`Delete group ${grp.name}`}
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="ec-modal__actions">
+            <button type="button" className="ec-btn ec-btn--primary" onClick={onClose}>
+              Done
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function AssignGroupsModal({
+  title,
+  subtitle,
+  groups,
+  initialGroups,
+  saving,
+  onClose,
+  onCreateGroupInline,
+  onConfirm,
+}: {
+  title: string;
+  subtitle: string;
+  groups: ContactGroup[];
+  initialGroups: string[];
+  saving: boolean;
+  onClose: () => void;
+  onCreateGroupInline: (name: string) => Promise<void>;
+  onConfirm: (selectedGroups: string[]) => Promise<void>;
+}) {
+  const [selected, setSelected] = useState<string[]>(initialGroups);
+  const [newGroup, setNewGroup] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  const toggle = (name: string) => {
+    setSelected((prev) =>
+      prev.includes(name) ? prev.filter((item) => item !== name) : [...prev, name]
+    );
+  };
+
+  const handleAddInline = async () => {
+    const trimmed = newGroup.trim();
+    if (!trimmed) return;
+    try {
+      await onCreateGroupInline(trimmed);
+      setSelected((prev) =>
+        prev.some((g) => g.toLowerCase() === trimmed.toLowerCase()) ? prev : [...prev, trimmed]
+      );
+      setNewGroup("");
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not create group.");
+    }
+  };
+
+  return (
+    <div className="ec-modal-backdrop" role="presentation" onClick={onClose}>
+      <div
+        className="ec-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="ec-assign-groups-title"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="ec-modal__head">
+          <div>
+            <span className="ec-modal__kicker">Group Assignment</span>
+            <h2 id="ec-assign-groups-title">{title}</h2>
+          </div>
+          <button
+            type="button"
+            className="ec-modal__close"
+            onClick={onClose}
+            aria-label="Close modal"
+          >
+            <X size={16} />
+          </button>
+        </div>
+
+        <div className="ec-modal__body">
+          <p className="ec-modal__desc">{subtitle}</p>
+
+          <div className="ec-group-chip-picker">
+            {groups.map((grp) => {
+              const active = selected.includes(grp.name);
+              return (
+                <button
+                  key={grp.id}
+                  type="button"
+                  className={`ec-group-pick${active ? " is-active" : ""}`}
+                  onClick={() => toggle(grp.name)}
+                >
+                  {active ? "✓ " : "+ "}
+                  {grp.name}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="ec-inline-create">
+            <input
+              type="text"
+              value={newGroup}
+              onChange={(e) => setNewGroup(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  void handleAddInline();
+                }
+              }}
+              placeholder="Or create new group..."
+            />
+            <button
+              type="button"
+              className="ec-btn ec-btn--secondary ec-btn--sm"
+              disabled={!newGroup.trim()}
+              onClick={() => void handleAddInline()}
+            >
+              Add
+            </button>
+          </div>
+
+          {error && <div className="ec-inline-error">{error}</div>}
+
+          <div className="ec-modal__actions">
+            <button
+              type="button"
+              className="ec-btn ec-btn--ghost"
+              onClick={onClose}
+              disabled={saving}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="ec-btn ec-btn--primary"
+              disabled={saving}
+              onClick={() => void onConfirm(selected)}
+            >
+              {saving ? "Saving..." : "Save Groups"}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function ImportCsvModal({
+  groups,
+  defaultGroups,
+  importing,
+  onClose,
+  onCreateGroupInline,
+  onConfirm,
+}: {
+  groups: ContactGroup[];
+  defaultGroups: string[];
+  importing: boolean;
+  onClose: () => void;
+  onCreateGroupInline: (name: string) => Promise<void>;
+  onConfirm: (payload: {
+    csvText: string;
+    fileName: string;
+    assignedGroups: string[];
+  }) => Promise<void>;
+}) {
+  const [selectedGroups, setSelectedGroups] = useState<string[]>(defaultGroups);
+  const [csvText, setCsvText] = useState("");
+  const [fileName, setFileName] = useState("manual-paste.csv");
+  const [newGroup, setNewGroup] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  const toggleGroup = (name: string) => {
+    setSelectedGroups((prev) =>
+      prev.includes(name) ? prev.filter((item) => item !== name) : [...prev, name]
+    );
+  };
+
+  const handleFile = (file?: File) => {
+    if (!file) return;
+    setFileName(file.name);
+    const reader = new FileReader();
+    reader.onload = () => {
+      setCsvText(typeof reader.result === "string" ? reader.result : "");
+      setError(null);
+    };
+    reader.readAsText(file);
+  };
+
+  const handleAddInline = async () => {
+    const trimmed = newGroup.trim();
+    if (!trimmed) return;
+    try {
+      await onCreateGroupInline(trimmed);
+      setSelectedGroups((prev) =>
+        prev.some((g) => g.toLowerCase() === trimmed.toLowerCase()) ? prev : [...prev, trimmed]
+      );
+      setNewGroup("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not create group.");
+    }
+  };
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!csvText.trim()) {
+      setError("Upload a CSV file or paste contact rows below.");
+      return;
+    }
+    setError(null);
+    await onConfirm({ csvText, fileName, assignedGroups: selectedGroups });
+  };
+
+  return (
+    <div className="ec-modal-backdrop" role="presentation" onClick={onClose}>
+      <div
+        className="ec-modal ec-modal--wide"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="ec-import-csv-title"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="ec-modal__head">
+          <div>
+            <span className="ec-modal__kicker">Bulk Import</span>
+            <h2 id="ec-import-csv-title">Import CSV into Group(s)</h2>
+          </div>
+          <button
+            type="button"
+            className="ec-modal__close"
+            onClick={onClose}
+            aria-label="Close modal"
+          >
+            <X size={16} />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="ec-modal__body">
+          <div className="ec-field">
+            <span>Assign all imported contacts to group(s)</span>
+            <div className="ec-group-chip-picker">
+              {groups.map((grp) => {
+                const active = selectedGroups.includes(grp.name);
+                return (
+                  <button
+                    key={grp.id}
+                    type="button"
+                    className={`ec-group-pick${active ? " is-active" : ""}`}
+                    onClick={() => toggleGroup(grp.name)}
+                  >
+                    {active ? "✓ " : "+ "}
+                    {grp.name}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="ec-inline-create">
+              <input
+                type="text"
+                value={newGroup}
+                onChange={(e) => setNewGroup(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    void handleAddInline();
+                  }
+                }}
+                placeholder="Or create new group (e.g., Restaurant)..."
+              />
+              <button
+                type="button"
+                className="ec-btn ec-btn--secondary ec-btn--sm"
+                disabled={!newGroup.trim()}
+                onClick={() => void handleAddInline()}
+              >
+                Add Group
+              </button>
+            </div>
+          </div>
+
+          <div className="ec-csv-drop">
+            <label className="ec-btn ec-btn--ghost ec-btn--sm" style={{ cursor: "pointer" }}>
+              <Upload size={14} />
+              <span>Choose CSV File</span>
+              <input
+                type="file"
+                accept=".csv,.txt"
+                className="ec-sr-only"
+                onChange={(e) => {
+                  handleFile(e.target.files?.[0]);
+                  e.target.value = "";
+                }}
+              />
+            </label>
+            <span>
+              {csvText.trim()
+                ? fileName
+                : "Columns: name, email, business_name, group, website, phone, location, category"}
+            </span>
+          </div>
+
+          <textarea
+            className="ec-csv-textarea"
+            rows={6}
+            placeholder={
+              "name,email,business_name,group,website,phone,location,category\nRohan Verma,rohan@spicecourtbistro.in,Spice Court Bistro,Restaurant,https://spicecourtbistro.in,+91-9811012345,New Delhi,Fine Dining"
+            }
+            value={csvText}
+            onChange={(e) => setCsvText(e.target.value)}
+          />
+
+          {error && <div className="ec-inline-error">{error}</div>}
+
+          <div className="ec-modal__actions">
+            <button
+              type="button"
+              className="ec-btn ec-btn--ghost"
+              onClick={onClose}
+              disabled={importing}
+            >
+              Cancel
+            </button>
+            <button type="submit" className="ec-btn ec-btn--primary" disabled={importing}>
+              {importing ? "Importing..." : "Import Contacts"}
             </button>
           </div>
         </form>

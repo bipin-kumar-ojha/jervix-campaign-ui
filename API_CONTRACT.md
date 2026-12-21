@@ -59,11 +59,21 @@ Invalidates session/cookie.
 
 ---
 
-## Contacts / Leads
+## Contacts / Leads & Groups
 
-- `GET /api/v1/campaigns/leads` — List contacts (`id`/`_id`, `name`, `email`, `businessName`, `source`, `createdAt`, `unsubscribed`, `unsubscribedAt`)
-- `POST /api/v1/campaigns/leads` — Create a contact (`{ name, email, businessName, source }`)
+- `GET /api/v1/campaigns/leads` — List contacts (`id`/`_id`, `name`, `email`, `businessName`, `source`, `groups: string[]`, `group?`, `website?`, `phone?`, `location?`, `category?`, `createdAt`, `unsubscribed`, `unsubscribedAt`)
+- `POST /api/v1/campaigns/leads` — Create a contact (`{ name, email, businessName, source, groups, group, website?, phone?, location?, category? }`)
+- `PUT /api/v1/campaigns/leads/:id` — Update contact details and/or group assignment (`{ name?, businessName?, source?, groups?, group?, website?, phone?, location?, category? }`)
 - `DELETE /api/v1/campaigns/leads/:id` — Delete a contact
+
+*(Optional business info fields `website`, `phone`, `location`, and `category` are stored on the lead record for your reference and are **not** required when sending emails via `/campaigns/send`.)*
+
+### Contact Groups *(recommended for multi-device sync)*
+- `GET /api/v1/campaigns/groups` — List groups (`id`/`_id`, `name`, `description`, `createdAt`)
+- `POST /api/v1/campaigns/groups` — Create group (`{ name, description? }`)
+- `DELETE /api/v1/campaigns/groups/:id` — Delete group (and remove from contacts)
+
+*(Until `/groups` and `PUT /leads/:id` are added on the backend, the UI gracefully persists group definitions/mappings in `localStorage` and auto-syncs `groups` whenever new contacts are created.)*
 
 ---
 

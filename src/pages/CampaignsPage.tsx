@@ -7,6 +7,7 @@ import {
   deleteTemplate,
   getCampaignHistory,
   getCampaignHistoryById,
+  getGroups,
   getLeads,
   getTemplates,
   saveTemplate,
@@ -14,6 +15,7 @@ import {
   sendTestEmail,
   type CampaignHistoryRecord,
   type CampaignLeadRecipient,
+  type ContactGroup,
   type EmailTemplate,
 } from "../services/emailCampaignApi";
 import {
@@ -31,7 +33,7 @@ import {
 } from "../utils/csvParser";
 
 type WorkspaceTab = "compose" | "templates" | "history";
-type RecipientMode = "leads" | "csv";
+type RecipientMode = "leads" | "groups" | "csv";
 
 const MERGE_TAGS = ["{{name}}", "{{business_name}}", "{{unsubscribe_url}}"] as const;
 
@@ -42,6 +44,7 @@ export default function CampaignsPage() {
   const requestedTab = searchParams.get("tab");
   const requestedTemplateId = searchParams.get("templateId");
   const requestedLeadIds = searchParams.get("leads");
+  const requestedGroup = searchParams.get("group");
 
   const [activeTab, setActiveTab] = useState<WorkspaceTab>(
     requestedTab === "templates"
@@ -52,11 +55,18 @@ export default function CampaignsPage() {
   );
 
   const [leads, setLeads] = useState<CampaignLeadRecipient[]>([]);
+  const [groups, setGroups] = useState<ContactGroup[]>([]);
   const [templates, setTemplates] = useState<EmailTemplate[]>([]);
   const [history, setHistory] = useState<CampaignHistoryRecord[]>([]);
   const [loadingInitial, setLoadingInitial] = useState(true);
 
-  const [recipientMode, setRecipientMode] = useState<RecipientMode>("leads");
+  const [recipientMode, setRecipientMode] = useState<RecipientMode>(
+    requestedGroup ? "groups" : "leads"
+  );
+  const [selectedGroupNames, setSelectedGroupNames] = useState<string[]>(
+    requestedGroup ? [requestedGroup] : []
+  );
+  const [leadGroupFilter, setLeadGroupFilter] = useState<string>("__all__");
   const [leadSearch, setLeadSearch] = useState("");
   const [selectedLeadIds, setSelectedLeadIds] = useState<string[]>([]);
 
@@ -107,8 +117,9 @@ export default function CampaignsPage() {
   const loadWorkspaceData = useCallback(async () => {
     setLoadingInitial(true);
     try {
-      const [fetchedLeads, fetchedTemplates, fetchedHistory] = await Promise.all([
+      const [fetchedLeads, fetchedGroups, fetchedTemplates, fetchedHistory] = await Promise.all([
         getLeads(),
+        getGroups(),
         getTemplates(),
         getCampaignHistory(),
       ]);
@@ -116,7 +127,29 @@ export default function CampaignsPage() {
       setTemplates(fetchedTemplates);
       setHistory(fetchedHistory);
 
-      if (requestedLeadIds) {
+      const mergedGroups = new Map<string, ContactGroup>();
+      fetchedGroups.forEach((g) => mergedGroups.set(g.name.toLowerCase(), g));
+      fetchedLeads.forEach((l) => {
+        (l.groups || []).forEach((name) => {
+          const key = name.toLowerCase();
+          if (!mergedGroups.has(key)) {
+            mergedGroups.set(key, {
+              id: `grp-derived-${key.replace(/\s+/g, "-")}`,
+              name,
+            });
+          }
+        });
+      });
+      const finalGroups = Array.from(mergedGroups.values());
+      setGroups(finalGroups);
+
+      if (requestedGroup) {
+        const matched = finalGroups.find(
+          (g) => g.name.toLowerCase() === requestedGroup.toLowerCase()
+        );
+        setRecipientMode("groups");
+        setSelectedGroupNames([matched ? matched.name : requestedGroup]);
+      } else if (requestedLeadIds) {
         const ids = requestedLeadIds
           .split(",")
           .map((id) => id.trim())
@@ -154,7 +187,7 @@ export default function CampaignsPage() {
     } finally {
       setLoadingInitial(false);
     }
-  }, [requestedLeadIds, requestedTemplateId, showToast]);
+  }, [requestedGroup, requestedLeadIds, requestedTemplateId, showToast]);
 
   useEffect(() => {
     void loadWorkspaceData();
@@ -167,15 +200,54 @@ export default function CampaignsPage() {
 
   const filteredLeads = useMemo(() => {
     const query = leadSearch.trim().toLowerCase();
-    if (!query) return leads;
-    return leads.filter(
-      (lead) =>
+    return leads.filter((lead) => {
+      const matchesGroup =
+        leadGroupFilter === "__all__"
+          ? true
+          : (lead.groups || []).some(
+              (g) => g.toLowerCase() === leadGroupFilter.toLowerCase()
+            );
+      const matchesQuery =
+        !query ||
         lead.name.toLowerCase().includes(query) ||
         lead.email.toLowerCase().includes(query) ||
         lead.businessName.toLowerCase().includes(query) ||
-        lead.source.toLowerCase().includes(query)
-    );
-  }, [leads, leadSearch]);
+        lead.source.toLowerCase().includes(query) ||
+        (lead.groups || []).some((g) => g.toLowerCase().includes(query));
+      return matchesGroup && matchesQuery;
+    });
+  }, [leads, leadSearch, leadGroupFilter]);
+
+  const groupStats = useMemo(() => {
+    return groups.map((grp) => {
+      const members = leads.filter((l) =>
+        (l.groups || []).some((g) => g.toLowerCase() === grp.name.toLowerCase())
+      );
+      const subscribed = members.filter((l) => !l.unsubscribed).length;
+      const unsubscribed = members.length - subscribed;
+      return {
+        ...grp,
+        total: members.length,
+        subscribed,
+        unsubscribed,
+      };
+    });
+  }, [groups, leads]);
+
+  const groupRecipients = useMemo(() => {
+    if (selectedGroupNames.length === 0) return [];
+    const lowerSet = new Set(selectedGroupNames.map((n) => n.toLowerCase()));
+    const seen = new Set<string>();
+    return leads.filter((l) => {
+      if (l.unsubscribed) return false;
+      const inGroup = (l.groups || []).some((g) => lowerSet.has(g.toLowerCase()));
+      if (!inGroup) return false;
+      const key = l.email.toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }, [leads, selectedGroupNames]);
 
   const selectableFilteredLeads = useMemo(
     () => filteredLeads.filter((l) => !l.unsubscribed),
@@ -197,10 +269,17 @@ export default function CampaignsPage() {
         .filter((l) => !l.unsubscribed && selectedLeadIds.includes(l.id))
         .map((l) => ({ name: l.name, email: l.email, businessName: l.businessName }));
     }
+    if (recipientMode === "groups") {
+      return groupRecipients.map((l) => ({
+        name: l.name,
+        email: l.email,
+        businessName: l.businessName,
+      }));
+    }
     return validCsvRows
       .filter((r) => selectedCsvIds.includes(r.id))
       .map((r) => ({ name: r.name, email: r.email, businessName: r.businessName }));
-  }, [leads, recipientMode, selectedCsvIds, selectedLeadIds, validCsvRows]);
+  }, [groupRecipients, leads, recipientMode, selectedCsvIds, selectedLeadIds, validCsvRows]);
 
   const previewSample = useMemo(() => {
     if (selectedRecipients.length > 0) {
@@ -226,6 +305,14 @@ export default function CampaignsPage() {
     () => applyPreviewMergeTags(htmlContent, previewSample),
     [htmlContent, previewSample]
   );
+
+  const toggleGroupSelection = (groupName: string) => {
+    setSelectedGroupNames((prev) =>
+      prev.some((g) => g.toLowerCase() === groupName.toLowerCase())
+        ? prev.filter((g) => g.toLowerCase() !== groupName.toLowerCase())
+        : [...prev, groupName]
+    );
+  };
 
   const handleToggleLead = (id: string) => {
     const target = leads.find((l) => l.id === id);
@@ -537,11 +624,20 @@ export default function CampaignsPage() {
                   <button
                     type="button"
                     role="tab"
+                    aria-selected={recipientMode === "groups"}
+                    className={`ec-mode-pill${recipientMode === "groups" ? " is-active" : ""}`}
+                    onClick={() => setRecipientMode("groups")}
+                  >
+                    Send by Group ({groups.length})
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
                     aria-selected={recipientMode === "leads"}
                     className={`ec-mode-pill${recipientMode === "leads" ? " is-active" : ""}`}
                     onClick={() => setRecipientMode("leads")}
                   >
-                    Existing Leads ({leads.length})
+                    Individual Contacts ({leads.length})
                   </button>
                   <button
                     type="button"
@@ -559,11 +655,15 @@ export default function CampaignsPage() {
                     <input
                       type="search"
                       className="ec-search-input"
-                      placeholder="Search name, email, business, or source..."
+                      placeholder="Search name, email, business, or group..."
                       value={leadSearch}
                       onChange={(e) => setLeadSearch(e.target.value)}
                     />
                   </div>
+                ) : recipientMode === "groups" ? (
+                  <Link to="/contacts" className="ec-btn ec-btn--ghost ec-btn--sm">
+                    + Manage Groups
+                  </Link>
                 ) : (
                   <button
                     type="button"
@@ -575,84 +675,225 @@ export default function CampaignsPage() {
                 )}
               </div>
 
-              {recipientMode === "leads" ? (
-                <div className="ec-table-shell">
-                  <div className="ec-table-toolbar">
-                    <label className="ec-check-label">
-                      <input
-                        type="checkbox"
-                        checked={allFilteredLeadsSelected}
-                        onChange={handleToggleAllFilteredLeads}
-                      />
-                      <span>Select All ({filteredLeads.length} showing)</span>
-                    </label>
-                    <Link to="/contacts" className="ec-text-btn">
-                      Manage Contacts →
-                    </Link>
-                  </div>
+              {recipientMode === "groups" ? (
+                <div style={{ display: "grid", gap: "1rem" }}>
+                  {groupStats.length === 0 ? (
+                    <div className="ec-preview-empty" style={{ minHeight: 160 }}>
+                      <strong>No contact groups created yet</strong>
+                      <p>
+                        Create groups like Restaurant, Institute, or College inside Contacts &amp; Groups to target them in one click.
+                      </p>
+                      <Link to="/contacts" className="ec-btn ec-btn--primary ec-btn--sm">
+                        Go to Contacts &amp; Groups
+                      </Link>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="ec-group-select-grid">
+                        {groupStats.map((grp) => {
+                          const isSelected = selectedGroupNames.some(
+                            (g) => g.toLowerCase() === grp.name.toLowerCase()
+                          );
+                          return (
+                            <label
+                              key={grp.id}
+                              className={`ec-group-select-card${isSelected ? " is-selected" : ""}`}
+                            >
+                              <div>
+                                <strong>{grp.name}</strong>
+                                <span>
+                                  {grp.subscribed} subscribed contact
+                                  {grp.subscribed === 1 ? "" : "s"}
+                                </span>
+                                {grp.unsubscribed > 0 && (
+                                  <small>{grp.unsubscribed} unsubscribed (auto-skipped)</small>
+                                )}
+                              </div>
+                              <input
+                                type="checkbox"
+                                checked={isSelected}
+                                onChange={() => toggleGroupSelection(grp.name)}
+                                aria-label={`Select group ${grp.name}`}
+                              />
+                            </label>
+                          );
+                        })}
+                      </div>
 
-                  <div className="ec-table-scroll">
-                    <table className="ec-table ec-table--clickable">
-                      <thead>
-                        <tr>
-                          <th className="ec-col-check" aria-label="Select" />
-                          <th>Lead Name</th>
-                          <th>Email</th>
-                          <th>Business Name</th>
-                          <th>Status</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {filteredLeads.length === 0 ? (
+                      {selectedGroupNames.length > 0 && (
+                        <div className="ec-table-shell">
+                          <div className="ec-table-toolbar">
+                            <span className="ec-check-label">
+                              Selected group{selectedGroupNames.length === 1 ? "" : "s"}:{" "}
+                              {selectedGroupNames.join(", ")} ({groupRecipients.length} subscribed)
+                            </span>
+                            <button
+                              type="button"
+                              className="ec-text-btn"
+                              onClick={() => setSelectedGroupNames([])}
+                            >
+                              Clear selection
+                            </button>
+                          </div>
+                          <div className="ec-table-scroll">
+                            <table className="ec-table">
+                              <thead>
+                                <tr>
+                                  <th>Name</th>
+                                  <th>Email</th>
+                                  <th>Business</th>
+                                  <th>Group(s)</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {groupRecipients.length === 0 ? (
+                                  <tr>
+                                    <td colSpan={4} className="ec-empty-cell">
+                                      No subscribed contacts in the selected group(s).
+                                    </td>
+                                  </tr>
+                                ) : (
+                                  groupRecipients.map((lead) => (
+                                    <tr key={lead.id}>
+                                      <td>
+                                        <strong>{lead.name}</strong>
+                                      </td>
+                                      <td>{lead.email}</td>
+                                      <td>{lead.businessName}</td>
+                                      <td>
+                                        <div className="ec-group-tags">
+                                          {(lead.groups || []).map((g) => (
+                                            <span key={g} className="ec-group-tag">
+                                              {g}
+                                            </span>
+                                          ))}
+                                        </div>
+                                      </td>
+                                    </tr>
+                                  ))
+                                )}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
+              ) : recipientMode === "leads" ? (
+                <div style={{ display: "grid", gap: "0.85rem" }}>
+                  {groups.length > 0 && (
+                    <div className="ec-group-bar">
+                      <button
+                        type="button"
+                        className={`ec-group-pill${leadGroupFilter === "__all__" ? " is-active" : ""}`}
+                        onClick={() => setLeadGroupFilter("__all__")}
+                      >
+                        All Groups
+                      </button>
+                      {groups.map((grp) => (
+                        <button
+                          key={grp.id}
+                          type="button"
+                          className={`ec-group-pill${
+                            leadGroupFilter.toLowerCase() === grp.name.toLowerCase()
+                              ? " is-active"
+                              : ""
+                          }`}
+                          onClick={() => setLeadGroupFilter(grp.name)}
+                        >
+                          {grp.name}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="ec-table-shell">
+                    <div className="ec-table-toolbar">
+                      <label className="ec-check-label">
+                        <input
+                          type="checkbox"
+                          checked={allFilteredLeadsSelected}
+                          onChange={handleToggleAllFilteredLeads}
+                        />
+                        <span>Select All ({selectableFilteredLeads.length} subscribed showing)</span>
+                      </label>
+                      <Link to="/contacts" className="ec-text-btn">
+                        Manage Contacts →
+                      </Link>
+                    </div>
+
+                    <div className="ec-table-scroll">
+                      <table className="ec-table ec-table--clickable">
+                        <thead>
                           <tr>
-                            <td colSpan={5} className="ec-empty-cell">
-                              {leads.length === 0
-                                ? "No contacts yet. Add contacts or switch to CSV upload."
-                                : `No leads match "${leadSearch}".`}
-                            </td>
+                            <th className="ec-col-check" aria-label="Select" />
+                            <th>Lead Name</th>
+                            <th>Email</th>
+                            <th>Business Name</th>
+                            <th>Group / Status</th>
                           </tr>
-                        ) : (
-                          filteredLeads.map((lead) => {
-                            const checked = !lead.unsubscribed && selectedLeadIds.includes(lead.id);
-                            return (
-                              <tr
-                                key={lead.id}
-                                className={checked ? "is-selected" : ""}
-                                onClick={() => !lead.unsubscribed && handleToggleLead(lead.id)}
-                                style={lead.unsubscribed ? { opacity: 0.65, cursor: "not-allowed" } : undefined}
-                              >
-                                <td
-                                  className="ec-col-check"
-                                  onClick={(e) => e.stopPropagation()}
+                        </thead>
+                        <tbody>
+                          {filteredLeads.length === 0 ? (
+                            <tr>
+                              <td colSpan={5} className="ec-empty-cell">
+                                {leads.length === 0
+                                  ? "No contacts yet. Add contacts or switch to CSV upload."
+                                  : `No leads match "${leadSearch}".`}
+                              </td>
+                            </tr>
+                          ) : (
+                            filteredLeads.map((lead) => {
+                              const checked = !lead.unsubscribed && selectedLeadIds.includes(lead.id);
+                              return (
+                                <tr
+                                  key={lead.id}
+                                  className={checked ? "is-selected" : ""}
+                                  onClick={() => !lead.unsubscribed && handleToggleLead(lead.id)}
+                                  style={lead.unsubscribed ? { opacity: 0.65, cursor: "not-allowed" } : undefined}
                                 >
-                                  <input
-                                    type="checkbox"
-                                    checked={checked}
-                                    disabled={lead.unsubscribed}
-                                    onChange={() => handleToggleLead(lead.id)}
-                                    aria-label={`Select ${lead.name}`}
-                                  />
-                                </td>
-                                <td>
-                                  <strong>{lead.name}</strong>
-                                </td>
-                                <td>{lead.email}</td>
-                                <td>{lead.businessName}</td>
-                                <td>
-                                  {lead.unsubscribed ? (
-                                    <span className="ec-status-pill ec-status-pill--failed">
-                                      Unsubscribed
-                                    </span>
-                                  ) : (
-                                    <span className="ec-source-pill">{lead.source}</span>
-                                  )}
-                                </td>
-                              </tr>
-                            );
-                          })
-                        )}
-                      </tbody>
-                    </table>
+                                  <td
+                                    className="ec-col-check"
+                                    onClick={(e) => e.stopPropagation()}
+                                  >
+                                    <input
+                                      type="checkbox"
+                                      checked={checked}
+                                      disabled={lead.unsubscribed}
+                                      onChange={() => handleToggleLead(lead.id)}
+                                      aria-label={`Select ${lead.name}`}
+                                    />
+                                  </td>
+                                  <td>
+                                    <strong>{lead.name}</strong>
+                                  </td>
+                                  <td>{lead.email}</td>
+                                  <td>{lead.businessName}</td>
+                                  <td>
+                                    {lead.unsubscribed ? (
+                                      <span className="ec-status-pill ec-status-pill--failed">
+                                        Unsubscribed
+                                      </span>
+                                    ) : lead.groups && lead.groups.length > 0 ? (
+                                      <div className="ec-group-tags">
+                                        {lead.groups.map((g) => (
+                                          <span key={g} className="ec-group-tag">
+                                            {g}
+                                          </span>
+                                        ))}
+                                      </div>
+                                    ) : (
+                                      <span className="ec-source-pill">{lead.source}</span>
+                                    )}
+                                  </td>
+                                </tr>
+                              );
+                            })
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
                   </div>
                 </div>
               ) : (

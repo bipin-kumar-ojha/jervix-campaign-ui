@@ -5,12 +5,24 @@ let cachedPrefix: string | null = null;
 
 export type CampaignStatus = "Draft" | "Sending" | "Completed";
 
+export interface ContactGroup {
+  id: string;
+  name: string;
+  description?: string;
+  createdAt?: string;
+}
+
 export interface CampaignLeadRecipient {
   id: string;
   name: string;
   email: string;
   businessName: string;
   source: string;
+  groups: string[];
+  website?: string;
+  phone?: string;
+  location?: string;
+  category?: string;
   createdAt?: string;
   unsubscribed?: boolean;
   unsubscribedAt?: string;
@@ -28,6 +40,22 @@ export interface CreateLeadPayload {
   email: string;
   businessName: string;
   source?: string;
+  groups?: string[];
+  website?: string;
+  phone?: string;
+  location?: string;
+  category?: string;
+}
+
+export interface UpdateLeadPayload {
+  name?: string;
+  businessName?: string;
+  source?: string;
+  groups?: string[];
+  website?: string;
+  phone?: string;
+  location?: string;
+  category?: string;
 }
 
 export interface EmailTemplate {
@@ -89,17 +117,41 @@ export interface CampaignHistoryRecord {
 }
 
 const LEADS_STORAGE_KEY = "jervix_campaign_mock_leads_v1";
+const GROUPS_STORAGE_KEY = "jervix_campaign_mock_groups_v1";
 const TEMPLATES_STORAGE_KEY = "jervix_campaign_mock_templates_v1";
 const HISTORY_STORAGE_KEY = "jervix_campaign_mock_history_v1";
 const UNSUBSCRIBED_STORAGE_KEY = "jervix_campaign_mock_unsubscribed_v1";
+
+export const SUGGESTED_GROUP_NAMES = [
+  "Restaurant",
+  "Institute",
+  "College",
+  "Healthcare",
+  "Real Estate",
+  "Retail",
+  "Startup",
+  "Hotel & Banquet",
+] as const;
+
+const DEFAULT_GROUPS: ContactGroup[] = [
+  { id: "grp-restaurant", name: "Restaurant", description: "Restaurants, cafes & cloud kitchens" },
+  { id: "grp-institute", name: "Institute", description: "Coaching & training institutes" },
+  { id: "grp-college", name: "College", description: "Colleges & universities" },
+  { id: "grp-healthcare", name: "Healthcare", description: "Clinics, hospitals & labs" },
+];
 
 const DEFAULT_LEADS: CampaignLeadRecipient[] = [
   {
     id: "lead-101",
     name: "Rohan Verma",
-    email: "rohan@finscalelabs.in",
-    businessName: "FinScale Labs",
+    email: "rohan@spicecourtbistro.in",
+    businessName: "Spice Court Bistro",
     source: "/connect",
+    groups: ["Restaurant"],
+    website: "https://spicecourtbistro.in",
+    phone: "+91-9811012345",
+    location: "New Delhi",
+    category: "Fine Dining",
     createdAt: "2026-12-12T09:15:00.000Z",
   },
   {
@@ -108,22 +160,37 @@ const DEFAULT_LEADS: CampaignLeadRecipient[] = [
     email: "ananya@medbridgecare.com",
     businessName: "MedBridge Care",
     source: "Visiting Card QR",
+    groups: ["Healthcare"],
+    website: "https://medbridgecare.com",
+    phone: "+91-9822098765",
+    location: "Mumbai",
+    category: "Clinic & Diagnostics",
     createdAt: "2026-12-14T11:30:00.000Z",
   },
   {
     id: "lead-103",
     name: "Vikramaditya Nair",
-    email: "vikram@nexalogistics.co.in",
-    businessName: "Nexa Freight & Logistics",
+    email: "vikram@apexcoaching.in",
+    businessName: "Apex Career Institute",
     source: "/connect",
+    groups: ["Institute"],
+    website: "https://apexcoaching.in",
+    phone: "+91-9833045678",
+    location: "Patna",
+    category: "Coaching Institute",
     createdAt: "2026-12-16T15:00:00.000Z",
   },
   {
     id: "lead-104",
     name: "Priya Deshmukh",
     email: "priya@eduspark.org",
-    businessName: "EduSpark Academy",
+    businessName: "EduSpark College",
     source: "Homepage Offer",
+    groups: ["College", "Institute"],
+    website: "https://eduspark.org",
+    phone: "+91-9844056789",
+    location: "Pune",
+    category: "Higher Education",
     createdAt: "2026-12-17T18:20:00.000Z",
   },
 ];
@@ -461,6 +528,59 @@ function extractObject(payload: Record<string, unknown>): Record<string, unknown
   return payload;
 }
 
+function normalizeGroupNames(raw: unknown): string[] {
+  const result: string[] = [];
+  const pushClean = (val: unknown) => {
+    if (typeof val !== "string") return;
+    val
+      .split(/[,;|]/)
+      .map((part) => part.trim())
+      .filter(Boolean)
+      .forEach((name) => {
+        if (!result.some((existing) => existing.toLowerCase() === name.toLowerCase())) {
+          result.push(name);
+        }
+      });
+  };
+
+  if (Array.isArray(raw)) {
+    raw.forEach((item) => {
+      if (typeof item === "string") {
+        pushClean(item);
+      } else if (item && typeof item === "object" && "name" in item) {
+        pushClean((item as Record<string, unknown>).name);
+      }
+    });
+  } else if (typeof raw === "string") {
+    pushClean(raw);
+  }
+
+  return result;
+}
+
+function readLocalLeadGroupsMap(): Record<string, string[]> {
+  return readLocal<Record<string, string[]>>("jervix_campaign_lead_groups_map_v1", {});
+}
+
+function writeLocalLeadGroupsMap(map: Record<string, string[]>) {
+  writeLocal("jervix_campaign_lead_groups_map_v1", map);
+}
+
+interface LeadMetaFields {
+  website?: string;
+  phone?: string;
+  location?: string;
+  category?: string;
+}
+
+function readLocalLeadMetaMap(): Record<string, LeadMetaFields> {
+  return readLocal<Record<string, LeadMetaFields>>("jervix_campaign_lead_meta_map_v1", {});
+}
+
+function writeLocalLeadMetaMap(map: Record<string, LeadMetaFields>) {
+  writeLocal("jervix_campaign_lead_meta_map_v1", map);
+}
+
 function normalizeLead(raw: unknown, idx: number): CampaignLeadRecipient | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const obj = raw as Record<string, unknown>;
@@ -472,6 +592,18 @@ function normalizeLead(raw: unknown, idx: number): CampaignLeadRecipient | null 
     Boolean(obj.unsubscribed) ||
     Boolean(obj.isUnsubscribed) ||
     rawStatus === "unsubscribed";
+
+  const apiGroups = normalizeGroupNames(
+    obj.groups ?? obj.group ?? obj.groupName ?? obj.tags
+  );
+  const localGroups = readLocalLeadGroupsMap()[email] || [];
+  const mergedGroups = normalizeGroupNames([...apiGroups, ...localGroups]);
+
+  const localMeta = readLocalLeadMetaMap()[email] || {};
+  const website = pickString(obj, ["website", "websiteUrl", "url"], localMeta.website || "") || undefined;
+  const phone = pickString(obj, ["phone", "mobile", "phoneNumber", "whatsapp"], localMeta.phone || "") || undefined;
+  const location = pickString(obj, ["location", "city", "address"], localMeta.location || "") || undefined;
+  const category = pickString(obj, ["category", "businessCategory", "industry"], localMeta.category || "") || undefined;
 
   return {
     id: pickString(obj, ["_id", "id"], `lead-${idx}-${email}`),
@@ -494,9 +626,28 @@ function normalizeLead(raw: unknown, idx: number): CampaignLeadRecipient | null 
       "—"
     ),
     source: pickString(obj, ["source", "leadType", "utmSource"], "Direct Contact"),
+    groups: mergedGroups,
+    website,
+    phone,
+    location,
+    category,
     createdAt: pickString(obj, ["createdAt", "updatedAt"], ""),
     unsubscribed: isUnsubscribed,
     unsubscribedAt: pickString(obj, ["unsubscribedAt"], "") || undefined,
+  };
+}
+
+function normalizeGroup(raw: unknown, idx: number): ContactGroup | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const obj = raw as Record<string, unknown>;
+  const name = pickString(obj, ["name", "title", "label"]);
+  if (!name) return null;
+
+  return {
+    id: pickString(obj, ["_id", "id"], `grp-${idx}-${name.toLowerCase().replace(/\s+/g, "-")}`),
+    name,
+    description: pickString(obj, ["description"], "") || undefined,
+    createdAt: pickString(obj, ["createdAt", "updatedAt"], "") || undefined,
   };
 }
 
@@ -681,14 +832,266 @@ export async function unsubscribeEmail(
   };
 }
 
+/* ---------- Contact Groups API ---------- */
+
+export async function getGroups(): Promise<ContactGroup[]> {
+  if (USE_MOCK) {
+    await waitMock(140);
+    const stored = readLocal<ContactGroup[] | null>(GROUPS_STORAGE_KEY, null);
+    if (!stored) {
+      writeLocal(GROUPS_STORAGE_KEY, DEFAULT_GROUPS);
+      return [...DEFAULT_GROUPS];
+    }
+    return stored;
+  }
+
+  try {
+    const data = await requestWithPrefixFallback("/groups", { method: "GET" });
+    const list = extractArray(data, ["data", "groups", "items"]);
+    const normalized = list
+      .map(normalizeGroup)
+      .filter((item): item is ContactGroup => item !== null);
+    writeLocal(GROUPS_STORAGE_KEY, normalized);
+    return normalized;
+  } catch {
+    // Fallback cleanly when backend hasn't added /groups route yet
+    return readLocal<ContactGroup[]>(GROUPS_STORAGE_KEY, []);
+  }
+}
+
+export async function createGroup(payload: {
+  name: string;
+  description?: string;
+}): Promise<ContactGroup> {
+  const name = payload.name.trim();
+  if (!name) {
+    throw new Error("Group name is required.");
+  }
+
+  const localList = readLocal<ContactGroup[]>(GROUPS_STORAGE_KEY, USE_MOCK ? DEFAULT_GROUPS : []);
+  if (localList.some((g) => g.name.toLowerCase() === name.toLowerCase())) {
+    throw new Error(`Group "${name}" already exists.`);
+  }
+
+  if (USE_MOCK) {
+    await waitMock(160);
+    const created: ContactGroup = {
+      id: `grp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      name,
+      description: payload.description?.trim() || undefined,
+      createdAt: new Date().toISOString(),
+    };
+    writeLocal(GROUPS_STORAGE_KEY, [...localList, created]);
+    return created;
+  }
+
+  try {
+    const data = await requestWithPrefixFallback("/groups", {
+      method: "POST",
+      body: JSON.stringify({
+        name,
+        description: payload.description?.trim() || undefined,
+      }),
+    });
+    const normalized = normalizeGroup(extractObject(data), 0);
+    const saved = normalized || {
+      id: `grp-${Date.now()}`,
+      name,
+      description: payload.description?.trim() || undefined,
+      createdAt: new Date().toISOString(),
+    };
+    writeLocal(GROUPS_STORAGE_KEY, [...localList, saved]);
+    return saved;
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "";
+    if (message.includes("404") || message.includes("405")) {
+      const localCreated: ContactGroup = {
+        id: `grp-local-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        name,
+        description: payload.description?.trim() || undefined,
+        createdAt: new Date().toISOString(),
+      };
+      writeLocal(GROUPS_STORAGE_KEY, [...localList, localCreated]);
+      return localCreated;
+    }
+    throw err;
+  }
+}
+
+export async function deleteGroup(group: ContactGroup): Promise<void> {
+  const localList = readLocal<ContactGroup[]>(GROUPS_STORAGE_KEY, []);
+  const nextList = localList.filter((item) => item.id !== group.id);
+
+  if (USE_MOCK) {
+    await waitMock(140);
+    writeLocal(GROUPS_STORAGE_KEY, nextList);
+    const leads = readLocal<CampaignLeadRecipient[]>(LEADS_STORAGE_KEY, DEFAULT_LEADS);
+    writeLocal(
+      LEADS_STORAGE_KEY,
+      leads.map((l) => ({
+        ...l,
+        groups: (l.groups || []).filter(
+          (g) => g.toLowerCase() !== group.name.toLowerCase()
+        ),
+      }))
+    );
+    return;
+  }
+
+  if (!group.id.startsWith("grp-local-")) {
+    await requestWithPrefixFallback(`/groups/${encodeURIComponent(group.id)}`, {
+      method: "DELETE",
+    }).catch(() => null);
+  }
+  writeLocal(GROUPS_STORAGE_KEY, nextList);
+  const map = readLocalLeadGroupsMap();
+  const nextMap: Record<string, string[]> = {};
+  for (const [email, names] of Object.entries(map)) {
+    nextMap[email] = names.filter((n) => n.toLowerCase() !== group.name.toLowerCase());
+  }
+  writeLocalLeadGroupsMap(nextMap);
+}
+
+export async function updateLeadGroups(
+  lead: CampaignLeadRecipient,
+  groups: string[]
+): Promise<CampaignLeadRecipient> {
+  const cleanGroups = normalizeGroupNames(groups);
+
+  if (USE_MOCK) {
+    await waitMock(160);
+    const existing = readLocal<CampaignLeadRecipient[]>(LEADS_STORAGE_KEY, DEFAULT_LEADS);
+    const updatedLead: CampaignLeadRecipient = { ...lead, groups: cleanGroups };
+    writeLocal(
+      LEADS_STORAGE_KEY,
+      existing.map((item) => (item.id === lead.id ? updatedLead : item))
+    );
+    return updatedLead;
+  }
+
+  const map = readLocalLeadGroupsMap();
+  map[lead.email.toLowerCase()] = cleanGroups;
+  writeLocalLeadGroupsMap(map);
+
+  try {
+    const data = await requestWithPrefixFallback(`/leads/${encodeURIComponent(lead.id)}`, {
+      method: "PUT",
+      body: JSON.stringify({
+        groups: cleanGroups,
+        group: cleanGroups[0] || "",
+      }),
+    });
+    const normalized = normalizeLead(extractObject(data), 0);
+    if (normalized) {
+      return { ...normalized, groups: cleanGroups };
+    }
+  } catch {
+    // Keep local mapping when backend doesn't yet expose PUT /leads/:id
+  }
+
+  return { ...lead, groups: cleanGroups };
+}
+
+export async function updateLead(
+  lead: CampaignLeadRecipient,
+  updates: UpdateLeadPayload
+): Promise<CampaignLeadRecipient> {
+  const cleanGroups =
+    updates.groups !== undefined ? normalizeGroupNames(updates.groups) : lead.groups || [];
+  const nextLead: CampaignLeadRecipient = {
+    ...lead,
+    name: updates.name !== undefined ? updates.name.trim() || lead.name : lead.name,
+    businessName:
+      updates.businessName !== undefined
+        ? updates.businessName.trim() || "—"
+        : lead.businessName,
+    source: updates.source !== undefined ? updates.source.trim() || lead.source : lead.source,
+    groups: cleanGroups,
+    website:
+      updates.website !== undefined ? updates.website.trim() || undefined : lead.website,
+    phone: updates.phone !== undefined ? updates.phone.trim() || undefined : lead.phone,
+    location:
+      updates.location !== undefined ? updates.location.trim() || undefined : lead.location,
+    category:
+      updates.category !== undefined ? updates.category.trim() || undefined : lead.category,
+  };
+
+  if (USE_MOCK) {
+    await waitMock(160);
+    const existing = readLocal<CampaignLeadRecipient[]>(LEADS_STORAGE_KEY, DEFAULT_LEADS);
+    writeLocal(
+      LEADS_STORAGE_KEY,
+      existing.map((item) => (item.id === lead.id ? nextLead : item))
+    );
+    return nextLead;
+  }
+
+  const groupMap = readLocalLeadGroupsMap();
+  groupMap[lead.email.toLowerCase()] = cleanGroups;
+  writeLocalLeadGroupsMap(groupMap);
+
+  const metaMap = readLocalLeadMetaMap();
+  metaMap[lead.email.toLowerCase()] = {
+    website: nextLead.website,
+    phone: nextLead.phone,
+    location: nextLead.location,
+    category: nextLead.category,
+  };
+  writeLocalLeadMetaMap(metaMap);
+
+  try {
+    const data = await requestWithPrefixFallback(`/leads/${encodeURIComponent(lead.id)}`, {
+      method: "PUT",
+      body: JSON.stringify({
+        name: nextLead.name,
+        businessName: nextLead.businessName,
+        source: nextLead.source,
+        groups: cleanGroups,
+        group: cleanGroups[0] || "",
+        website: nextLead.website || "",
+        phone: nextLead.phone || "",
+        location: nextLead.location || "",
+        category: nextLead.category || "",
+      }),
+    });
+    const normalized = normalizeLead(extractObject(data), 0);
+    if (normalized) {
+      return {
+        ...normalized,
+        groups: cleanGroups,
+        website: normalized.website ?? nextLead.website,
+        phone: normalized.phone ?? nextLead.phone,
+        location: normalized.location ?? nextLead.location,
+        category: normalized.category ?? nextLead.category,
+      };
+    }
+  } catch {
+    // Keep local metadata mapping if backend hasn't exposed PUT /leads/:id yet
+  }
+
+  return nextLead;
+}
+
 export async function createLead(
   payload: CreateLeadPayload
 ): Promise<CampaignLeadRecipient> {
+  const cleanGroups = normalizeGroupNames(payload.groups || []);
+  const website = payload.website?.trim() || undefined;
+  const phone = payload.phone?.trim() || undefined;
+  const location = payload.location?.trim() || undefined;
+  const category = payload.category?.trim() || undefined;
+
   const cleaned = {
     name: payload.name.trim(),
     email: payload.email.trim().toLowerCase(),
     businessName: payload.businessName.trim() || "—",
     source: payload.source?.trim() || "Manual Entry",
+    groups: cleanGroups,
+    group: cleanGroups[0] || "",
+    website: website || "",
+    phone: phone || "",
+    location: location || "",
+    category: category || "",
   };
 
   if (USE_MOCK) {
@@ -698,8 +1101,16 @@ export async function createLead(
       throw new Error(`A contact with email "${cleaned.email}" already exists.`);
     }
     const created: CampaignLeadRecipient = {
-      id: `lead-${Date.now()}`,
-      ...cleaned,
+      id: `lead-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      name: cleaned.name,
+      email: cleaned.email,
+      businessName: cleaned.businessName,
+      source: cleaned.source,
+      groups: cleanGroups,
+      website,
+      phone,
+      location,
+      category,
       createdAt: new Date().toISOString(),
     };
     writeLocal(LEADS_STORAGE_KEY, [created, ...existing]);
@@ -710,11 +1121,28 @@ export async function createLead(
     method: "POST",
     body: JSON.stringify(cleaned),
   });
+  if (cleanGroups.length > 0) {
+    const map = readLocalLeadGroupsMap();
+    map[cleaned.email] = cleanGroups;
+    writeLocalLeadGroupsMap(map);
+  }
+  if (website || phone || location || category) {
+    const metaMap = readLocalLeadMetaMap();
+    metaMap[cleaned.email] = { website, phone, location, category };
+    writeLocalLeadMetaMap(metaMap);
+  }
   const normalized = normalizeLead(extractObject(data), 0);
   if (!normalized) {
     throw new Error("Server returned an unexpected contact format.");
   }
-  return normalized;
+  return {
+    ...normalized,
+    groups: normalizeGroupNames([...(normalized.groups || []), ...cleanGroups]),
+    website: normalized.website ?? website,
+    phone: normalized.phone ?? phone,
+    location: normalized.location ?? location,
+    category: normalized.category ?? category,
+  };
 }
 
 export async function deleteLead(id: string): Promise<void> {
