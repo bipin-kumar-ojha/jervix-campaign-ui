@@ -28,10 +28,22 @@ export default function TemplateStudioPage() {
   const [savedBanner, setSavedBanner] = useState<{ id: string; name: string } | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
 
+  const nameInputRef = useRef<HTMLInputElement>(null);
   const subjectInputRef = useRef<HTMLInputElement>(null);
   const htmlTextareaRef = useRef<HTMLTextAreaElement>(null);
   const activeEditorRef = useRef<"subject" | "html">("html");
   const htmlFileInputRef = useRef<HTMLInputElement>(null);
+  const statusBannerRef = useRef<HTMLDivElement>(null);
+
+  const scrollToBanner = () => {
+    window.requestAnimationFrame(() => {
+      if (statusBannerRef.current) {
+        statusBannerRef.current.scrollIntoView({ behavior: "smooth", block: "center" });
+      } else {
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
+    });
+  };
 
   useEffect(() => {
     if (!id) return;
@@ -108,26 +120,51 @@ export default function TemplateStudioPage() {
       if (!templateName.trim()) {
         setTemplateName(file.name.replace(/\.(html|htm|txt)$/i, ""));
       }
+      if (!subject.trim()) {
+        const titleMatch = content.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+        if (titleMatch?.[1]) {
+          const decodedTitle = titleMatch[1]
+            .replace(/&amp;/gi, "&")
+            .replace(/&rsquo;/gi, "’")
+            .replace(/&mdash;/gi, "—")
+            .replace(/\s*\|\s*Jervix Technologies\s*$/i, "")
+            .trim();
+          if (decodedTitle) {
+            setSubject(decodedTitle);
+          }
+        }
+      }
       setErrorBanner(null);
+      setSavedBanner(null);
     };
     reader.readAsText(file);
   };
 
   const handleSave = async (mode: "stay" | "use") => {
     if (!templateName.trim()) {
+      setSavedBanner(null);
       setErrorBanner("Please enter a Template Name before saving.");
+      nameInputRef.current?.focus();
+      scrollToBanner();
       return;
     }
     if (!subject.trim()) {
+      setSavedBanner(null);
       setErrorBanner("Please enter a Default Subject Line before saving.");
+      subjectInputRef.current?.focus();
+      scrollToBanner();
       return;
     }
     if (!htmlContent.trim()) {
+      setSavedBanner(null);
       setErrorBanner("Please paste or write your HTML template code before saving.");
+      htmlTextareaRef.current?.focus();
+      scrollToBanner();
       return;
     }
 
     setErrorBanner(null);
+    setSavedBanner(null);
     setSavingMode(mode);
     try {
       const saved =
@@ -149,8 +186,10 @@ export default function TemplateStudioPage() {
       }
 
       setSavedBanner({ id: saved.id, name: saved.name });
+      scrollToBanner();
     } catch (err) {
       setErrorBanner(err instanceof Error ? err.message : "Could not save template.");
+      scrollToBanner();
     } finally {
       setSavingMode(null);
     }
@@ -201,36 +240,38 @@ export default function TemplateStudioPage() {
       </section>
 
       <div className="ec-shell ec-body">
-        {savedBanner && (
-          <div className="ec-banner ec-banner--success" role="status">
-            <span>
-              Template <strong>&ldquo;{savedBanner.name}&rdquo;</strong>{" "}
-              {isEditing ? "updated" : "saved"} cleanly!{" "}
-              <Link
-                to={`/campaigns?templateId=${encodeURIComponent(savedBanner.id)}`}
-                className="ec-banner__link"
-              >
-                Open in Campaign Composer →
-              </Link>{" "}
-              or{" "}
-              <Link to="/templates" className="ec-banner__link">
-                View Library
-              </Link>
-            </span>
-            <button type="button" onClick={handleResetForm} className="ec-banner__action">
-              + Create Another
-            </button>
-          </div>
-        )}
+        <div ref={statusBannerRef}>
+          {savedBanner && (
+            <div className="ec-banner ec-banner--success" role="status">
+              <span>
+                Template <strong>&ldquo;{savedBanner.name}&rdquo;</strong>{" "}
+                {isEditing ? "updated" : "saved"} cleanly!{" "}
+                <Link
+                  to={`/campaigns?templateId=${encodeURIComponent(savedBanner.id)}`}
+                  className="ec-banner__link"
+                >
+                  Open in Campaign Composer →
+                </Link>{" "}
+                or{" "}
+                <Link to="/templates" className="ec-banner__link">
+                  View Library
+                </Link>
+              </span>
+              <button type="button" onClick={handleResetForm} className="ec-banner__action">
+                + Create Another
+              </button>
+            </div>
+          )}
 
-        {errorBanner && (
-          <div className="ec-banner ec-banner--error" role="alert">
-            <span>{errorBanner}</span>
-            <button type="button" onClick={() => setErrorBanner(null)} aria-label="Dismiss error">
-              ✕
-            </button>
-          </div>
-        )}
+          {errorBanner && (
+            <div className="ec-banner ec-banner--error" role="alert">
+              <span>{errorBanner}</span>
+              <button type="button" onClick={() => setErrorBanner(null)} aria-label="Dismiss error">
+                ✕
+              </button>
+            </div>
+          )}
+        </div>
 
         {loading ? (
           <div className="ec-card ec-loading">Loading template...</div>
@@ -287,9 +328,13 @@ export default function TemplateStudioPage() {
               <label className="ec-field">
                 <span>Template Name *</span>
                 <input
+                  ref={nameInputRef}
                   type="text"
                   value={templateName}
-                  onChange={(e) => setTemplateName(e.target.value)}
+                  onChange={(e) => {
+                    setTemplateName(e.target.value);
+                    if (errorBanner) setErrorBanner(null);
+                  }}
                   placeholder="e.g., Q1 2027 SaaS Audit Offer"
                   required
                 />
@@ -414,8 +459,18 @@ export default function TemplateStudioPage() {
 
             <div className="ec-action-bar">
               <div className="ec-action-bar__summary">
-                <span>Target Library:</span>
-                <strong>Saved Templates</strong>
+                {errorBanner ? (
+                  <span style={{ color: "#b91c1c", fontWeight: 700 }}>{errorBanner}</span>
+                ) : savedBanner ? (
+                  <span style={{ color: "#047857", fontWeight: 700 }}>
+                    Saved &ldquo;{savedBanner.name}&rdquo; to Saved Templates!
+                  </span>
+                ) : (
+                  <>
+                    <span>Target Library:</span>
+                    <strong>Saved Templates</strong>
+                  </>
+                )}
               </div>
 
               <div className="ec-action-bar__buttons">
