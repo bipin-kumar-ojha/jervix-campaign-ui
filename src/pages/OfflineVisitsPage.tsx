@@ -8,8 +8,9 @@ import {
   ExternalLink,
   Flame,
   Info,
+  LayoutGrid,
+  List,
   Mail,
-  MapPin,
   MessageSquarePlus,
   MessagesSquare,
   Pencil,
@@ -44,13 +45,8 @@ import {
 import { formatShortDate } from "../utils/csvParser";
 import "./OfflineVisitsPage.scss";
 
-type VisitFilter =
-  | "all"
-  | "overdue"
-  | "today"
-  | "upcoming"
-  | "moved"
-  | VisitOutcome;
+type ViewTab = "all" | "due" | "upcoming" | "pipeline" | "moved";
+type LayoutMode = "table" | "cards";
 
 function todayISO(): string {
   const d = new Date();
@@ -903,8 +899,10 @@ export default function OfflineVisitsPage() {
   const [groups, setGroups] = useState<ContactGroup[]>([]);
   const [storageMode, setStorageMode] = useState<"api" | "local">("api");
   const [loading, setLoading] = useState(true);
-  const [activeFilter, setActiveFilter] = useState<VisitFilter>("all");
+  const [activeTab, setActiveTab] = useState<ViewTab>("all");
   const [channelFilter, setChannelFilter] = useState<string>("all");
+  const [outcomeFilter, setOutcomeFilter] = useState<string>("all");
+  const [layoutMode, setLayoutMode] = useState<LayoutMode>("table");
   const [search, setSearch] = useState("");
 
   const [showAddModal, setShowAddModal] = useState(false);
@@ -978,21 +976,22 @@ export default function OfflineVisitsPage() {
     const q = search.trim().toLowerCase();
     return visits.filter((v) => {
       const bucket = getFollowUpBucket(v);
-      const matchesFilter =
-        activeFilter === "all"
+      const matchesTab =
+        activeTab === "all"
           ? true
-          : activeFilter === "overdue"
-            ? bucket === "overdue"
-            : activeFilter === "today"
-              ? bucket === "today"
-              : activeFilter === "upcoming"
-                ? bucket === "upcoming"
-                : activeFilter === "moved"
-                  ? v.movedToContacts
-                  : v.outcome === activeFilter;
+          : activeTab === "due"
+            ? bucket === "overdue" || bucket === "today"
+            : activeTab === "upcoming"
+              ? bucket === "upcoming"
+              : activeTab === "pipeline"
+                ? v.outcome === "Interested" || v.outcome === "Proposal Sent"
+                : v.movedToContacts;
 
       const matchesChannel =
         channelFilter === "all" || (v.channel || "Phone Call") === channelFilter;
+
+      const matchesOutcome =
+        outcomeFilter === "all" || v.outcome === outcomeFilter;
 
       const matchesSearch =
         !q ||
@@ -1008,9 +1007,9 @@ export default function OfflineVisitsPage() {
         v.followUpNote.toLowerCase().includes(q) ||
         v.visitedBy.toLowerCase().includes(q);
 
-      return matchesFilter && matchesChannel && matchesSearch;
+      return matchesTab && matchesChannel && matchesOutcome && matchesSearch;
     });
-  }, [visits, activeFilter, channelFilter, search]);
+  }, [visits, activeTab, channelFilter, outcomeFilter, search]);
 
   const activeDetailVisit = useMemo(
     () => visits.find((v) => v.id === detailVisitId) || null,
@@ -1170,7 +1169,7 @@ export default function OfflineVisitsPage() {
 
   return (
     <main className="ov-page">
-      {/* Emerald-Teal Hero */}
+      {/* Open Ambient Header */}
       <section className="ec-hero">
         <div className="ec-shell">
           <div className="ec-hero__top">
@@ -1179,11 +1178,12 @@ export default function OfflineVisitsPage() {
                 <span className="ec-hero__dot" />
                 Separate from Campaign Contacts
               </div>
-              <h1>Client Follow-Ups &amp; Outreach</h1>
+              <h1>
+                Client Follow-Ups <span>&amp; Outreach</span>
+              </h1>
               <p>
-                Keep records of calls, emails, WhatsApp, Instagram, LinkedIn, or meetings
-                with remarks and follow-up schedules. Nothing appears in Campaign Contacts
-                unless you explicitly move it over.
+                Track calls, WhatsApp, emails, Instagram, LinkedIn, and meetings with remarks
+                and reminders — kept separate until you move a client to Campaigns.
               </p>
             </div>
 
@@ -1191,10 +1191,17 @@ export default function OfflineVisitsPage() {
               <button
                 type="button"
                 className="ec-hero-btn ec-hero-btn--ghost"
+                onClick={() => navigate("/contacts")}
+              >
+                <span>Contacts</span>
+              </button>
+              <button
+                type="button"
+                className="ec-hero-btn ec-hero-btn--ghost"
                 onClick={() => exportVisitsCsv(filteredVisits)}
                 disabled={filteredVisits.length === 0}
               >
-                <Download size={15} />
+                <Download size={14} />
                 <span>Export CSV</span>
               </button>
               <button
@@ -1202,8 +1209,8 @@ export default function OfflineVisitsPage() {
                 className="ec-hero-btn ec-hero-btn--primary"
                 onClick={() => setShowAddModal(true)}
               >
-                <Plus size={15} />
-                <span>Add Client Record</span>
+                <Plus size={14} />
+                <span>Add Record</span>
               </button>
             </div>
           </div>
@@ -1213,11 +1220,9 @@ export default function OfflineVisitsPage() {
       {storageMode === "local" && (
         <div className="ov-notice" role="status">
           <span className="ov-notice__left">
-            <Info size={16} />
+            <Info size={15} />
             <span>
-              <strong>Saved in this browser for now.</strong> Your client follow-ups are
-              stored separately and ready to sync automatically once the{" "}
-              <code>/api/v1/follow-ups</code> endpoint is live on the backend.
+              Stored locally in this browser until <code>/api/v1/follow-ups</code> is live.
             </span>
           </span>
         </div>
@@ -1255,338 +1260,296 @@ export default function OfflineVisitsPage() {
         </div>
       )}
 
-      {/* KPI Strip */}
+      {/* Clickable 4-Card Summary Strip */}
       <section className="ov-kpi-grid" aria-label="Client follow-up metrics">
-        <article className="ov-kpi">
+        <button
+          type="button"
+          className={`ov-kpi ov-kpi--teal${activeTab === "all" ? " is-selected" : ""}`}
+          onClick={() => setActiveTab("all")}
+        >
           <div className="ov-kpi__top">
             <span className="ov-kpi__icon">
-              <MessagesSquare size={18} />
+              <MessagesSquare size={16} />
             </span>
-            <span className="ov-kpi__tag">SEPARATE</span>
+            <span className="ov-kpi__tag">All</span>
           </div>
-          <span className="ov-kpi__label">Total Client Records</span>
+          <span className="ov-kpi__label">Total Records</span>
           <strong className="ov-kpi__value">{loading ? "—" : visits.length}</strong>
-          <span className="ov-kpi__caption">Kept outside campaign audience</span>
-        </article>
+          <span className="ov-kpi__caption">Outside campaign audience</span>
+        </button>
 
-        <article className={`ov-kpi${dueNowCount > 0 ? " ov-kpi--alert" : ""}`}>
+        <button
+          type="button"
+          className={`ov-kpi ov-kpi--amber${activeTab === "due" ? " is-selected" : ""}`}
+          onClick={() => setActiveTab("due")}
+        >
           <div className="ov-kpi__top">
             <span className="ov-kpi__icon ov-kpi__icon--amber">
-              <CalendarClock size={18} />
+              <CalendarClock size={16} />
             </span>
             {counts.overdue > 0 ? (
               <span className="ov-kpi__tag ov-kpi__tag--danger">
-                {counts.overdue} OVERDUE
+                {counts.overdue} overdue
               </span>
             ) : counts.today > 0 ? (
-              <span className="ov-kpi__tag ov-kpi__tag--warn">DUE TODAY</span>
+              <span className="ov-kpi__tag ov-kpi__tag--warn">Today</span>
             ) : (
-              <span className="ov-kpi__tag">ON TRACK</span>
+              <span className="ov-kpi__tag">On track</span>
             )}
           </div>
-          <span className="ov-kpi__label">Follow-Ups Due</span>
+          <span className="ov-kpi__label">Due Now</span>
           <strong className="ov-kpi__value">{loading ? "—" : dueNowCount}</strong>
           <span className="ov-kpi__caption">
-            {counts.today} today · {counts.overdue} overdue · {counts.upcoming} upcoming
+            {counts.today} today · {counts.upcoming} upcoming
           </span>
-        </article>
+        </button>
 
-        <article className="ov-kpi">
+        <button
+          type="button"
+          className={`ov-kpi ov-kpi--blue${activeTab === "pipeline" ? " is-selected" : ""}`}
+          onClick={() => setActiveTab("pipeline")}
+        >
           <div className="ov-kpi__top">
             <span className="ov-kpi__icon ov-kpi__icon--blue">
-              <Flame size={18} />
+              <Flame size={16} />
             </span>
-            <span className="ov-kpi__tag">PIPELINE</span>
+            <span className="ov-kpi__tag">Pipeline</span>
           </div>
-          <span className="ov-kpi__label">Hot Prospects</span>
+          <span className="ov-kpi__label">Active Prospects</span>
           <strong className="ov-kpi__value">{loading ? "—" : counts.hot}</strong>
           <span className="ov-kpi__caption">
-            {counts.byOutcome.Interested} interested ·{" "}
-            {counts.byOutcome["Proposal Sent"]} proposal sent
+            {counts.byOutcome.Interested} interested · {counts.byOutcome["Proposal Sent"]} proposal
           </span>
-        </article>
+        </button>
 
-        <article className="ov-kpi">
+        <button
+          type="button"
+          className={`ov-kpi ov-kpi--emerald${activeTab === "moved" ? " is-selected" : ""}`}
+          onClick={() => setActiveTab("moved")}
+        >
           <div className="ov-kpi__top">
             <span className="ov-kpi__icon ov-kpi__icon--green">
-              <UserCheck size={18} />
+              <UserCheck size={16} />
             </span>
-            <span className="ov-kpi__tag">CAMPAIGNS</span>
+            <span className="ov-kpi__tag">Campaigns</span>
           </div>
-          <span className="ov-kpi__label">Moved to Contacts</span>
+          <span className="ov-kpi__label">In Contacts</span>
           <strong className="ov-kpi__value">{loading ? "—" : counts.moved}</strong>
           <span className="ov-kpi__caption">
-            {counts.byOutcome.Converted} converted clients overall
+            {counts.byOutcome.Converted} converted overall
           </span>
-        </article>
+        </button>
       </section>
 
-      {/* Main Records Panel */}
+      {/* Main Clean Structured Panel */}
       <div className="ov-shell">
         <section className="ov-panel">
           <div className="ov-toolbar">
-            <div className="ov-toolbar__row">
-              <div style={{ display: "flex", flexWrap: "wrap", gap: "0.55rem", alignItems: "center", flex: 1 }}>
-                <div className="ov-search-wrap">
-                  <Search size={15} />
-                  <input
-                    type="search"
-                    placeholder="Search business, person, phone, social, or remarks..."
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    aria-label="Search client follow-ups"
-                  />
-                </div>
-
-                <select
-                  className="ov-channel-select"
-                  value={channelFilter}
-                  onChange={(e) => setChannelFilter(e.target.value)}
-                  aria-label="Filter by communication channel"
-                >
-                  <option value="all">All Channels</option>
-                  {COMMUNICATION_CHANNELS.map((ch) => (
-                    <option key={ch} value={ch}>
-                      {ch}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
+            <div className="ov-tabs" role="tablist" aria-label="Follow-up views">
               <button
                 type="button"
-                className="ec-btn ec-btn--ghost"
-                onClick={() => navigate("/contacts")}
+                className={`ov-tab${activeTab === "all" ? " is-active" : ""}`}
+                onClick={() => setActiveTab("all")}
               >
-                <span>Open Campaign Contacts →</span>
+                All <span className="ov-tab__count">{visits.length}</span>
+              </button>
+              <button
+                type="button"
+                className={`ov-tab${counts.overdue > 0 ? " ov-tab--danger" : ""}${activeTab === "due" ? " is-active" : ""}`}
+                onClick={() => setActiveTab("due")}
+              >
+                Due Now <span className="ov-tab__count">{dueNowCount}</span>
+              </button>
+              <button
+                type="button"
+                className={`ov-tab${activeTab === "upcoming" ? " is-active" : ""}`}
+                onClick={() => setActiveTab("upcoming")}
+              >
+                Upcoming <span className="ov-tab__count">{counts.upcoming}</span>
+              </button>
+              <button
+                type="button"
+                className={`ov-tab${activeTab === "pipeline" ? " is-active" : ""}`}
+                onClick={() => setActiveTab("pipeline")}
+              >
+                Pipeline <span className="ov-tab__count">{counts.hot}</span>
+              </button>
+              <button
+                type="button"
+                className={`ov-tab${activeTab === "moved" ? " is-active" : ""}`}
+                onClick={() => setActiveTab("moved")}
+              >
+                Moved <span className="ov-tab__count">{counts.moved}</span>
               </button>
             </div>
 
-            <div className="ov-filter-bar" role="tablist" aria-label="Filter client records">
-              <button
-                type="button"
-                className={`ov-filter-pill${activeFilter === "all" ? " is-active" : ""}`}
-                onClick={() => setActiveFilter("all")}
-              >
-                All Records
-                <span className="ov-filter-pill__count">{visits.length}</span>
-              </button>
+            <div className="ov-controls">
+              <div className="ov-search-wrap">
+                <Search size={14} />
+                <input
+                  type="search"
+                  placeholder="Search client, phone, notes..."
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  aria-label="Search client follow-ups"
+                />
+              </div>
 
-              <button
-                type="button"
-                className={`ov-filter-pill ov-filter-pill--danger${activeFilter === "overdue" ? " is-active" : ""}`}
-                onClick={() => setActiveFilter("overdue")}
+              <select
+                className="ov-select"
+                value={channelFilter}
+                onChange={(e) => setChannelFilter(e.target.value)}
+                aria-label="Filter by channel"
               >
-                Overdue
-                <span className="ov-filter-pill__count">{counts.overdue}</span>
-              </button>
+                <option value="all">All Channels</option>
+                {COMMUNICATION_CHANNELS.map((ch) => (
+                  <option key={ch} value={ch}>
+                    {ch}
+                  </option>
+                ))}
+              </select>
 
-              <button
-                type="button"
-                className={`ov-filter-pill${activeFilter === "today" ? " is-active" : ""}`}
-                onClick={() => setActiveFilter("today")}
+              <select
+                className="ov-select"
+                value={outcomeFilter}
+                onChange={(e) => setOutcomeFilter(e.target.value)}
+                aria-label="Filter by status"
               >
-                Due Today
-                <span className="ov-filter-pill__count">{counts.today}</span>
-              </button>
+                <option value="all">All Statuses</option>
+                {VISIT_OUTCOMES.map((out) => (
+                  <option key={out} value={out}>
+                    {out}
+                  </option>
+                ))}
+              </select>
 
-              <button
-                type="button"
-                className={`ov-filter-pill${activeFilter === "upcoming" ? " is-active" : ""}`}
-                onClick={() => setActiveFilter("upcoming")}
-              >
-                Upcoming
-                <span className="ov-filter-pill__count">{counts.upcoming}</span>
-              </button>
-
-              <button
-                type="button"
-                className={`ov-filter-pill${activeFilter === "Interested" ? " is-active" : ""}`}
-                onClick={() => setActiveFilter("Interested")}
-              >
-                Interested
-                <span className="ov-filter-pill__count">
-                  {counts.byOutcome.Interested}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                className={`ov-filter-pill${activeFilter === "Proposal Sent" ? " is-active" : ""}`}
-                onClick={() => setActiveFilter("Proposal Sent")}
-              >
-                Proposal Sent
-                <span className="ov-filter-pill__count">
-                  {counts.byOutcome["Proposal Sent"]}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                className={`ov-filter-pill${activeFilter === "Converted" ? " is-active" : ""}`}
-                onClick={() => setActiveFilter("Converted")}
-              >
-                Converted
-                <span className="ov-filter-pill__count">
-                  {counts.byOutcome.Converted}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                className={`ov-filter-pill${activeFilter === "moved" ? " is-active" : ""}`}
-                onClick={() => setActiveFilter("moved")}
-              >
-                In Contacts
-                <span className="ov-filter-pill__count">{counts.moved}</span>
-              </button>
+              <div className="ov-view-toggle" role="tablist" aria-label="Layout mode">
+                <button
+                  type="button"
+                  className={layoutMode === "table" ? "is-active" : ""}
+                  onClick={() => setLayoutMode("table")}
+                  title="Table view"
+                >
+                  <List size={14} />
+                </button>
+                <button
+                  type="button"
+                  className={layoutMode === "cards" ? "is-active" : ""}
+                  onClick={() => setLayoutMode("cards")}
+                  title="Cards view"
+                >
+                  <LayoutGrid size={14} />
+                </button>
+              </div>
             </div>
           </div>
 
           {loading ? (
-            <div className="ov-empty">
-              <p>Loading client follow-up records...</p>
+            <div className="ov-skel-list" aria-busy="true">
+              {Array.from({ length: 5 }).map((_, i) => (
+                <div className="ov-skel" key={i} />
+              ))}
             </div>
           ) : filteredVisits.length === 0 ? (
             <div className="ov-empty">
               <span className="ov-empty__icon">
-                <MessagesSquare size={24} />
+                <MessagesSquare size={22} />
               </span>
               <h3>
                 {visits.length === 0
-                  ? "No client follow-ups logged yet"
-                  : "No records match this filter"}
+                  ? "No client follow-ups yet"
+                  : "No matching records"}
               </h3>
               <p>
                 {visits.length === 0
-                  ? "Track conversations from calls, emails, WhatsApp, Instagram, LinkedIn, or meetings here. They stay separate from Campaign Contacts until you move them."
-                  : "Try clearing the search query or changing your channel/status filter."}
+                  ? "Add your first call, WhatsApp, Instagram, LinkedIn, email, or meeting record to track remarks and follow-up dates here."
+                  : "Try clearing search or switching filters."}
               </p>
               {visits.length === 0 && (
                 <button
                   type="button"
                   className="ec-btn ec-btn--primary"
-                  style={{ marginTop: "0.5rem" }}
+                  style={{ marginTop: "0.4rem" }}
                   onClick={() => setShowAddModal(true)}
                 >
-                  <Plus size={15} />
-                  <span>Add First Client Record</span>
+                  <Plus size={14} />
+                  <span>Add First Record</span>
                 </button>
               )}
             </div>
-          ) : (
-            <div className="ov-table-wrap">
+          ) : layoutMode === "table" ? (
+            <div className="ov-table-wrap ov-fade-in">
               <table className="ov-table">
                 <thead>
                   <tr>
-                    <th>Client / Business</th>
+                    <th>Client</th>
                     <th>Channel &amp; Contact</th>
-                    <th>Last Contact</th>
-                    <th>Outcome</th>
+                    <th>Status</th>
                     <th>Next Follow-Up</th>
-                    <th>Remarks</th>
+                    <th>Latest Remark</th>
                     <th style={{ textAlign: "right" }}>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
                   {filteredVisits.map((visit) => {
                     const bucket = getFollowUpBucket(visit);
+                    const primaryHref = visit.phone
+                      ? `tel:${visit.phone}`
+                      : visit.email
+                        ? `mailto:${visit.email}`
+                        : visit.socialLink
+                          ? normalizeUrl(visit.socialLink)
+                          : null;
+                    const primaryLabel =
+                      visit.phone || visit.email || (visit.socialLink ? "Profile link" : "");
+
                     return (
-                      <tr key={visit.id}>
+                      <tr key={visit.id} onClick={() => setDetailVisitId(visit.id)}>
                         <td>
                           <div className="ov-client-cell">
                             <div className="ov-client-cell__title">
-                              <strong>{visit.businessName}</strong>
+                              <strong title={visit.businessName}>{visit.businessName}</strong>
                               {visit.movedToContacts && (
                                 <span className="ov-moved-chip">
                                   <CheckCircle2 size={10} />
-                                  In Contacts
+                                  Moved
                                 </span>
                               )}
                             </div>
-                            <span className="ov-client-cell__person">
+                            <span className="ov-client-cell__sub">
                               {visit.contactPerson}
+                              {visit.category ? ` · ${visit.category}` : ""}
                             </span>
-                            {(visit.category || visit.location || visit.website) && (
-                              <div className="ov-client-cell__meta">
-                                {visit.category && <span>{visit.category}</span>}
-                                {visit.location && (
-                                  <span>
-                                    <MapPin size={11} />
-                                    {visit.location}
-                                  </span>
-                                )}
-                                {visit.website && (
-                                  <a
-                                    href={normalizeUrl(visit.website)}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    style={{
-                                      display: "inline-flex",
-                                      alignItems: "center",
-                                      gap: "0.2rem",
-                                      color: "#0f766e",
-                                      textDecoration: "none",
-                                    }}
-                                  >
-                                    <ExternalLink size={11} />
-                                    Site
-                                  </a>
-                                )}
-                              </div>
-                            )}
                           </div>
                         </td>
 
-                        <td>
-                          <div className="ov-contact-cell">
-                            <span
-                              className={getChannelClass(visit.channel)}
-                              style={{ width: "fit-content", marginBottom: "0.12rem" }}
-                            >
+                        <td onClick={(e) => e.stopPropagation()}>
+                          <div className="ov-contact-stack">
+                            <span className={getChannelClass(visit.channel)}>
                               {visit.channel || "Phone Call"}
                             </span>
-                            {visit.phone ? (
-                              <a href={`tel:${visit.phone}`}>
-                                <Phone size={12} />
-                                {visit.phone}
+                            {primaryHref ? (
+                              <a
+                                className="ov-contact-stack__primary"
+                                href={primaryHref}
+                                target={primaryHref.startsWith("http") ? "_blank" : undefined}
+                                rel={primaryHref.startsWith("http") ? "noopener noreferrer" : undefined}
+                              >
+                                {visit.phone ? (
+                                  <Phone size={11} />
+                                ) : visit.email ? (
+                                  <Mail size={11} />
+                                ) : (
+                                  <ExternalLink size={11} />
+                                )}
+                                <span>{primaryLabel}</span>
                               </a>
                             ) : (
-                              <span style={{ color: "#94a3b8" }}>No phone</span>
-                            )}
-                            {visit.email ? (
-                              <a href={`mailto:${visit.email}`}>
-                                <Mail size={12} />
-                                {visit.email}
-                              </a>
-                            ) : (
-                              <span style={{ color: "#94a3b8", fontSize: "0.75rem" }}>
-                                No email yet
+                              <span style={{ color: "#94a3b8", fontSize: "0.73rem" }}>
+                                No contact info
                               </span>
                             )}
-                            {visit.socialLink && (
-                              <a
-                                href={normalizeUrl(visit.socialLink)}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                style={{ fontSize: "0.74rem", color: "#0369a1" }}
-                              >
-                                <ExternalLink size={11} />
-                                Profile
-                              </a>
-                            )}
                           </div>
-                        </td>
-
-                        <td style={{ whiteSpace: "nowrap" }}>
-                          <div style={{ fontWeight: 600, fontSize: "0.82rem" }}>
-                            {formatShortDate(visit.visitDate)}
-                          </div>
-                          {visit.visitedBy && (
-                            <div style={{ fontSize: "0.73rem", color: "#64748b" }}>
-                              by {visit.visitedBy}
-                            </div>
-                          )}
                         </td>
 
                         <td>
@@ -1598,110 +1561,79 @@ export default function OfflineVisitsPage() {
                         <td>
                           {visit.followUpDate ? (
                             <div className="ov-followup-cell">
-                              <span className="ov-followup-cell__date">
-                                <CalendarClock size={12} />
-                                {formatShortDate(visit.followUpDate)}
-                              </span>
+                              <strong>{formatShortDate(visit.followUpDate)}</strong>
                               {bucket === "overdue" && (
-                                <span className="ov-followup-cell__badge ov-followup-cell__badge--overdue">
+                                <span className="ov-followup-cell__flag ov-followup-cell__flag--overdue">
                                   Overdue
                                 </span>
                               )}
                               {bucket === "today" && (
-                                <span className="ov-followup-cell__badge ov-followup-cell__badge--today">
+                                <span className="ov-followup-cell__flag ov-followup-cell__flag--today">
                                   Due Today
                                 </span>
                               )}
                               {bucket === "upcoming" && (
-                                <span className="ov-followup-cell__badge ov-followup-cell__badge--upcoming">
+                                <span className="ov-followup-cell__flag ov-followup-cell__flag--upcoming">
                                   Upcoming
                                 </span>
                               )}
                               {bucket === "completed" && (
-                                <span className="ov-followup-cell__badge ov-followup-cell__badge--done">
+                                <span className="ov-followup-cell__flag ov-followup-cell__flag--done">
                                   Completed
-                                </span>
-                              )}
-                              {visit.followUpNote && (
-                                <span className="ov-followup-cell__note">
-                                  {visit.followUpNote}
                                 </span>
                               )}
                             </div>
                           ) : (
-                            <span style={{ color: "#94a3b8", fontSize: "0.78rem" }}>
-                              Not set
-                            </span>
+                            <span style={{ color: "#94a3b8" }}>—</span>
                           )}
                         </td>
 
                         <td>
-                          <div
-                            className="ov-remarks-preview"
-                            title={visit.remarks}
-                            onClick={() => setDetailVisitId(visit.id)}
-                            style={{ cursor: "pointer" }}
-                          >
-                            {visit.remarks || "—"}
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => setDetailVisitId(visit.id)}
-                            style={{
-                              background: "none",
-                              border: 0,
-                              padding: 0,
-                              cursor: "pointer",
-                            }}
-                          >
-                            <span className="ov-log-count">
+                          <div className="ov-remarks-cell">
+                            <p title={visit.remarks}>{visit.remarks || "No remarks yet"}</p>
+                            <span>
                               {visit.logs.length > 0
-                                ? `${visit.logs.length} update${visit.logs.length > 1 ? "s" : ""} · Log follow-up`
-                                : "View / Add update"}
+                                ? `${visit.logs.length} update${visit.logs.length > 1 ? "s" : ""}`
+                                : "Add note"}
                             </span>
-                          </button>
+                          </div>
                         </td>
 
-                        <td>
+                        <td onClick={(e) => e.stopPropagation()}>
                           <div className="ov-actions">
                             <button
                               type="button"
                               className="ov-icon-btn ov-icon-btn--move"
-                              title="Move or copy this client to Campaign Contacts & Leads"
+                              title="Move or copy to Campaign Contacts"
                               onClick={() => setMovingVisit(visit)}
                             >
                               <ArrowRightCircle size={13} />
-                              <span>
-                                {visit.movedToContacts ? "In Contacts" : "Move"}
-                              </span>
+                              <span>{visit.movedToContacts ? "Moved" : "Move"}</span>
                             </button>
-
                             <button
                               type="button"
                               className="ov-icon-btn"
-                              title="View details & add follow-up remark"
+                              title="Add follow-up update"
                               onClick={() => setDetailVisitId(visit.id)}
                             >
                               <MessageSquarePlus size={14} />
                             </button>
-
                             <button
                               type="button"
                               className="ov-icon-btn"
                               title="Edit record"
                               onClick={() => setEditingVisit(visit)}
                             >
-                              <Pencil size={14} />
+                              <Pencil size={13} />
                             </button>
-
                             <button
                               type="button"
                               className="ov-icon-btn ov-icon-btn--danger"
                               title="Delete record"
-                              onClick={() => void handleDelete(visit)}
                               disabled={deletingId === visit.id}
+                              onClick={() => void handleDelete(visit)}
                             >
-                              <Trash2 size={14} />
+                              <Trash2 size={13} />
                             </button>
                           </div>
                         </td>
@@ -1710,6 +1642,105 @@ export default function OfflineVisitsPage() {
                   })}
                 </tbody>
               </table>
+            </div>
+          ) : (
+            <div className="ov-cards-grid ov-fade-in">
+              {filteredVisits.map((visit) => {
+                const bucket = getFollowUpBucket(visit);
+                return (
+                  <article
+                    key={visit.id}
+                    className="ov-card"
+                    onClick={() => setDetailVisitId(visit.id)}
+                  >
+                    <div className="ov-card__head">
+                      <div className="ov-client-cell" style={{ maxWidth: "70%" }}>
+                        <div className="ov-client-cell__title">
+                          <strong title={visit.businessName}>{visit.businessName}</strong>
+                        </div>
+                        <span className="ov-client-cell__sub">{visit.contactPerson}</span>
+                      </div>
+                      <span className={getOutcomeClass(visit.outcome)}>
+                        {visit.outcome}
+                      </span>
+                    </div>
+
+                    <div style={{ display: "flex", alignItems: "center", gap: "0.45rem", flexWrap: "wrap" }}>
+                      <span className={getChannelClass(visit.channel)}>
+                        {visit.channel || "Phone Call"}
+                      </span>
+                      {visit.movedToContacts && (
+                        <span className="ov-moved-chip">
+                          <CheckCircle2 size={10} />
+                          In Contacts
+                        </span>
+                      )}
+                    </div>
+
+                    <p className="ov-card__remark">{visit.remarks || "No remarks yet."}</p>
+
+                    <div className="ov-card__meta">
+                      <span style={{ color: "#64748b" }}>
+                        {visit.followUpDate
+                          ? `Follow-up: ${formatShortDate(visit.followUpDate)}`
+                          : "No follow-up date"}
+                      </span>
+                      {bucket === "overdue" && (
+                        <span className="ov-followup-cell__flag ov-followup-cell__flag--overdue">
+                          Overdue
+                        </span>
+                      )}
+                      {bucket === "today" && (
+                        <span className="ov-followup-cell__flag ov-followup-cell__flag--today">
+                          Due Today
+                        </span>
+                      )}
+                    </div>
+
+                    <div
+                      className="ov-card__foot"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <button
+                        type="button"
+                        className="ov-icon-btn ov-icon-btn--move"
+                        onClick={() => setMovingVisit(visit)}
+                      >
+                        <ArrowRightCircle size={13} />
+                        <span>{visit.movedToContacts ? "Moved" : "Move"}</span>
+                      </button>
+
+                      <div className="ov-actions">
+                        <button
+                          type="button"
+                          className="ov-icon-btn"
+                          title="Add update"
+                          onClick={() => setDetailVisitId(visit.id)}
+                        >
+                          <MessageSquarePlus size={14} />
+                        </button>
+                        <button
+                          type="button"
+                          className="ov-icon-btn"
+                          title="Edit"
+                          onClick={() => setEditingVisit(visit)}
+                        >
+                          <Pencil size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          className="ov-icon-btn ov-icon-btn--danger"
+                          title="Delete"
+                          disabled={deletingId === visit.id}
+                          onClick={() => void handleDelete(visit)}
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
             </div>
           )}
         </section>

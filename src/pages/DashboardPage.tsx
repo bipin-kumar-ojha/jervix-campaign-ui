@@ -762,7 +762,7 @@ export default function DashboardPage() {
 
   return (
     <main className="dash-page">
-      {/* Light Structured Executive Header */}
+      {/* Open Borderless Ambient Executive Header */}
       <header className={`dash-header${loading ? " is-loading" : ""}`}>
         <div className="dash-header__left">
           <div className="dash-header__eyebrow">
@@ -771,44 +771,65 @@ export default function DashboardPage() {
             {loading && (
               <span className="dash-loading-pill">
                 <span className="dash-spinner" aria-hidden="true" />
-                <span>Loading</span>
+                <span>Syncing</span>
               </span>
             )}
           </div>
           <h1>
-            {getGreeting()}, {firstName}
+            {getGreeting()}, <span>{firstName}</span>
           </h1>
-          <p className="dash-header__subtitle">
-            {loading
-              ? "Fetching latest workspace metrics..."
-              : `${metrics.subscribed} subscribed contacts · ${groupDistribution.filter((g) => g.name !== "Ungrouped").length} groups · ${history.length} campaigns · ${dueFollowUps} follow-up${dueFollowUps === 1 ? "" : "s"} due`}
-          </p>
+          <div className="dash-header__stats">
+            {loading ? (
+              <span className="dash-header__stat-pill">Fetching latest workspace metrics...</span>
+            ) : (
+              <>
+                <Link to="/contacts" className="dash-header__stat-pill">
+                  <b>{metrics.subscribed}</b> subscribed
+                </Link>
+                <Link to="/contacts" className="dash-header__stat-pill">
+                  <b>{groupDistribution.filter((g) => g.name !== "Ungrouped").length}</b> groups
+                </Link>
+                <Link to="/history" className="dash-header__stat-pill">
+                  <b>{history.length}</b> campaigns
+                </Link>
+                <Link to="/follow-ups" className="dash-header__stat-pill">
+                  <b>{dueFollowUps}</b> follow-up{dueFollowUps === 1 ? "" : "s"} due
+                </Link>
+              </>
+            )}
+          </div>
         </div>
 
         <div className="dash-header__actions">
-          <button
-            type="button"
-            className="dash-action-btn dash-action-btn--ghost"
-            onClick={() => void handleSyncAll()}
-            disabled={syncingAll || loading}
-          >
-            <RefreshCw size={14} />
-            <span>{syncingAll ? "Syncing..." : "Sync Brevo"}</span>
-          </button>
-          <Link to="/contacts" className="dash-action-btn dash-action-btn--ghost">
-            <UserPlus size={14} />
-            <span>Add Contact</span>
-          </Link>
-          <Link to="/follow-ups" className="dash-action-btn dash-action-btn--ghost">
-            <CalendarClock size={14} />
-            <span>Follow-Ups</span>
-          </Link>
-          <Link to="/templates/new" className="dash-action-btn dash-action-btn--ghost">
-            <FileCode2 size={14} />
-            <span>New Template</span>
-          </Link>
+          <div className="dash-action-dock" role="toolbar" aria-label="Quick workspace actions">
+            <button
+              type="button"
+              className="dash-action-btn dash-action-btn--ghost"
+              onClick={() => void handleSyncAll()}
+              disabled={syncingAll || loading}
+            >
+              <RefreshCw size={14} />
+              <span>{syncingAll ? "Syncing..." : "Sync Brevo"}</span>
+            </button>
+            <span className="dash-dock-sep" aria-hidden="true" />
+            <Link to="/contacts" className="dash-action-btn dash-action-btn--ghost">
+              <UserPlus size={14} />
+              <span>Add Contact</span>
+            </Link>
+            <span className="dash-dock-sep" aria-hidden="true" />
+            <Link to="/follow-ups" className="dash-action-btn dash-action-btn--ghost">
+              <CalendarClock size={14} />
+              <span>Follow-Ups</span>
+            </Link>
+            <span className="dash-dock-sep" aria-hidden="true" />
+            <Link to="/templates/new" className="dash-action-btn dash-action-btn--ghost">
+              <FileCode2 size={14} />
+              <span>New Template</span>
+            </Link>
+          </div>
+
           <Link to="/campaigns?tab=compose" className="dash-action-btn dash-action-btn--primary">
-            <MailPlus size={14} />
+            <MailPlus size={15} />
             <span>New Campaign</span>
           </Link>
         </div>

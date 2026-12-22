@@ -938,32 +938,37 @@ export default function HistoryPage() {
               </span>
             )}
           </div>
-          <h1>Delivery History &amp; Performance</h1>
+          <h1>
+            Delivery History <span>&amp; Analytics</span>
+          </h1>
           <p>
             Track real inbox deliveries, unique openings, link clicks, bounces, blocks,
             and unsubscribes across every campaign — plotted strictly from your live send history.
           </p>
           <div className="hist-hero__actions">
-            <button
-              type="button"
-              className="hist-action-btn hist-action-btn--ghost"
-              onClick={() => void handleSyncAll()}
-              disabled={syncingAll || loading}
-            >
-              <RefreshCw size={14} className={syncingAll ? "hist-spin" : undefined} />
-              <span>{syncingAll ? "Syncing Brevo..." : "Sync Brevo Status"}</span>
-            </button>
-            <button
-              type="button"
-              className="hist-action-btn hist-action-btn--ghost"
-              onClick={() => void loadHistory()}
-              disabled={loading}
-            >
-              <Activity size={14} />
-              <span>Refresh</span>
-            </button>
+            <div className="hist-action-dock" role="toolbar" aria-label="History sync actions">
+              <button
+                type="button"
+                className="hist-action-btn hist-action-btn--ghost"
+                onClick={() => void handleSyncAll()}
+                disabled={syncingAll || loading}
+              >
+                <RefreshCw size={14} className={syncingAll ? "hist-spin" : undefined} />
+                <span>{syncingAll ? "Syncing Brevo..." : "Sync Brevo Status"}</span>
+              </button>
+              <span className="hist-dock-sep" aria-hidden="true" />
+              <button
+                type="button"
+                className="hist-action-btn hist-action-btn--ghost"
+                onClick={() => void loadHistory()}
+                disabled={loading}
+              >
+                <Activity size={14} />
+                <span>Refresh</span>
+              </button>
+            </div>
             <Link to="/campaigns?tab=compose" className="hist-action-btn hist-action-btn--primary">
-              <MailPlus size={14} />
+              <MailPlus size={15} />
               <span>New Campaign</span>
             </Link>
           </div>
