@@ -4,6 +4,8 @@ import {
   Activity,
   AlertTriangle,
   ArrowRight,
+  ArrowUpDown,
+  ArrowUpRight,
   Ban,
   BarChart3,
   Calendar,
@@ -39,6 +41,7 @@ import "./HistoryPage.scss";
 type TimeRange = "all" | "7d" | "30d";
 type DonutView = "status" | "engagement";
 type AuditView = "list" | "grid";
+type SortField = "date" | "delivered" | "opened" | "total";
 
 interface TrendPoint {
   key: string;
@@ -82,14 +85,6 @@ function formatDayLabel(dayKey: string): string {
 function safePct(part: number, whole: number): number {
   if (whole <= 0) return 0;
   return Math.round((part / whole) * 100);
-}
-
-function getMonogram(title: string): string {
-  const words = title.trim().split(/\s+/).filter(Boolean);
-  if (words.length >= 2) {
-    return `${words[0][0]}${words[1][0]}`.toUpperCase();
-  }
-  return (words[0] || "CP").slice(0, 2).toUpperCase();
 }
 
 /** Smooth cubic bezier SVG path generator (prevents jagged zigzag lines) */
@@ -589,6 +584,8 @@ export default function HistoryPage() {
   const [timeRange, setTimeRange] = useState<TimeRange>("all");
   const [donutView, setDonutView] = useState<DonutView>("status");
   const [auditView, setAuditView] = useState<AuditView>("list");
+  const [sortField, setSortField] = useState<SortField>("date");
+  const [sortDir, setSortDir] = useState<"desc" | "asc">("desc");
   const [activeRecord, setActiveRecord] = useState<CampaignHistoryRecord | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -645,9 +642,18 @@ export default function HistoryPage() {
     }
   };
 
+  const handleSort = (field: SortField) => {
+    if (sortField === field) {
+      setSortDir((d) => (d === "desc" ? "asc" : "desc"));
+    } else {
+      setSortField(field);
+      setSortDir("desc");
+    }
+  };
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return history.filter((item) => {
+    const list = history.filter((item) => {
       const matchesStatus = statusFilter === "All" || item.status === statusFilter;
       const matchesSearch =
         !q ||
@@ -656,7 +662,14 @@ export default function HistoryPage() {
         item.senderEmail.toLowerCase().includes(q);
       return matchesStatus && matchesSearch;
     });
-  }, [history, search, statusFilter]);
+    const mult = sortDir === "desc" ? -1 : 1;
+    return [...list].sort((a, b) => {
+      if (sortField === "delivered") return ((a.delivered || 0) - (b.delivered || 0)) * mult;
+      if (sortField === "opened") return ((a.opened || 0) - (b.opened || 0)) * mult;
+      if (sortField === "total") return ((a.total || 0) - (b.total || 0)) * mult;
+      return a.date.localeCompare(b.date) * mult;
+    });
+  }, [history, search, statusFilter, sortField, sortDir]);
 
   const stats = useMemo(() => {
     const acc = history.reduce(
@@ -1303,7 +1316,7 @@ export default function HistoryPage() {
             </div>
           </section>
 
-          {/* Premium Campaign Comparison Leaderboard */}
+          {/* Enterprise Campaign Comparison Matrix */}
           <section className="hist-panel" aria-label="Campaign comparison">
             <div className="hist-panel__head">
               <div>
@@ -1312,11 +1325,11 @@ export default function HistoryPage() {
                   <span>Campaign Comparison</span>
                 </span>
                 <div className="hist-panel__title-row">
-                  <h2>Top delivery performance leaderboard</h2>
+                  <h2>Delivery performance matrix</h2>
                   <span className="hist-date-chip">Top {topCampaigns.length} campaigns</span>
                 </div>
                 <p className="hist-panel__sub">
-                  Ranked by real inbox delivery rate and engagement — click any campaign to open its Brevo report
+                  Side-by-side comparison ranked by real inbox delivery and engagement rate
                 </p>
               </div>
               <div className="hist-legend__group" style={{ fontSize: "0.71rem", color: "#64748b" }}>
@@ -1333,82 +1346,117 @@ export default function HistoryPage() {
                   Delivered
                 </span>
                 <span className="hist-legend__item">
+                  <span className="hist-legend__dot" style={{ background: "#cbd5e1" }} />
+                  Pending
+                </span>
+                <span className="hist-legend__item">
                   <span className="hist-legend__dot" style={{ background: "#ef4444" }} />
                   Failed
                 </span>
               </div>
             </div>
 
+            {topCampaigns.length > 0 && (
+              <div className="hist-bench-strip">
+                <div className="hist-bench-item">
+                  <span>Workspace Avg Delivery</span>
+                  <strong style={{ color: "#059669" }}>{stats.deliveryRate}%</strong>
+                </div>
+                <div className="hist-bench-item">
+                  <span>Workspace Avg Open Rate</span>
+                  <strong style={{ color: "#0284c7" }}>{stats.openRate}%</strong>
+                </div>
+                <div className="hist-bench-item">
+                  <span>Leading Campaign</span>
+                  <strong title={topCampaigns[0].campaignTitle}>
+                    {topCampaigns[0].campaignTitle}
+                  </strong>
+                </div>
+              </div>
+            )}
+
             {topCampaigns.length === 0 ? (
               <div className="hist-empty-state" style={{ padding: "1.6rem 1rem" }}>
-                <p>Launch and sync a campaign to populate the comparison leaderboard.</p>
+                <p>Launch and sync a campaign to populate the comparison matrix.</p>
               </div>
             ) : (
-              <div className="hist-leader-list">
-                {topCampaigns.map((camp, idx) => {
-                  const eff = Math.max(1, camp.total - (camp.skipped || 0));
-                  const dRate = safePct(camp.delivered || 0, eff);
-                  const oRate = safePct(camp.opened || 0, camp.delivered || 0);
-                  const cRate = safePct(camp.clicked || 0, camp.delivered || 0);
-                  const rankClass =
-                    idx === 0
-                      ? "hist-rank hist-rank--1"
-                      : idx === 1
-                        ? "hist-rank hist-rank--2"
-                        : idx === 2
-                          ? "hist-rank hist-rank--3"
-                          : "hist-rank";
+              <div className="hist-matrix-wrap">
+                <table className="hist-matrix">
+                  <thead>
+                    <tr>
+                      <th>Campaign</th>
+                      <th className="is-num">Sent</th>
+                      <th style={{ width: "200px" }}>Distribution</th>
+                      <th className="is-num">Delivered</th>
+                      <th className="is-num">Open Rate</th>
+                      <th className="is-num">Click Rate</th>
+                      <th />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {topCampaigns.map((camp, idx) => {
+                      const eff = Math.max(1, camp.total - (camp.skipped || 0));
+                      const dRate = safePct(camp.delivered || 0, eff);
+                      const oRate = safePct(camp.opened || 0, camp.delivered || 0);
+                      const cRate = safePct(camp.clicked || 0, camp.delivered || 0);
 
-                  return (
-                    <button
-                      type="button"
-                      key={camp.id}
-                      className="hist-leader-card"
-                      onClick={() => void handleOpenDetail(camp)}
-                    >
-                      <span className={rankClass}>#{idx + 1}</span>
-
-                      <div className="hist-leader-info">
-                        <strong title={camp.campaignTitle}>{camp.campaignTitle}</strong>
-                        <span title={camp.subject}>
-                          {camp.subject || camp.senderEmail} · {formatShortDate(camp.date)}
-                        </span>
-                      </div>
-
-                      <div className="hist-leader-bar-wrap">
-                        <div className="hist-leader-bar-caption">
-                          <span>
-                            <b>{camp.delivered || 0}</b> of {camp.total} delivered
-                          </span>
-                          <span>
-                            {camp.failed > 0 ? `${camp.failed} bounced/failed` : "Clean send"}
-                          </span>
-                        </div>
-                        <StackedCampaignBar item={camp} />
-                      </div>
-
-                      <div className="hist-rate-pills">
-                        <div className="hist-rate-pill hist-rate-pill--del">
-                          <small>Deliv</small>
-                          <strong>{dRate}%</strong>
-                        </div>
-                        <div className="hist-rate-pill hist-rate-pill--open">
-                          <small>Open</small>
-                          <strong>{oRate}%</strong>
-                        </div>
-                        <div className="hist-rate-pill hist-rate-pill--click">
-                          <small>CTR</small>
-                          <strong>{cRate}%</strong>
-                        </div>
-                      </div>
-                    </button>
-                  );
-                })}
+                      return (
+                        <tr key={camp.id} onClick={() => void handleOpenDetail(camp)}>
+                          <td>
+                            <div className="hist-matrix-camp">
+                              <span className="hist-rank-num">
+                                {String(idx + 1).padStart(2, "0")}
+                              </span>
+                              <div className="hist-matrix-title">
+                                <strong title={camp.campaignTitle}>{camp.campaignTitle}</strong>
+                                <span title={camp.subject}>
+                                  {camp.subject || camp.senderEmail} · {formatShortDate(camp.date)}
+                                </span>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="is-num" style={{ color: "#475569", fontWeight: 600 }}>
+                            {camp.total}
+                          </td>
+                          <td>
+                            <StackedCampaignBar item={camp} />
+                          </td>
+                          <td className="is-num">
+                            <span className="hist-metric-inline">
+                              <i className="hist-metric-dot" style={{ background: "#10b981" }} />
+                              <span>{dRate}%</span>
+                              <small>({camp.delivered || 0})</small>
+                            </span>
+                          </td>
+                          <td className="is-num">
+                            <span className="hist-metric-inline">
+                              <i className="hist-metric-dot" style={{ background: "#0284c7" }} />
+                              <span>{oRate}%</span>
+                              <small>({camp.opened || 0})</small>
+                            </span>
+                          </td>
+                          <td className="is-num">
+                            <span className="hist-metric-inline">
+                              <i className="hist-metric-dot" style={{ background: "#4f46e5" }} />
+                              <span>{cRate}%</span>
+                              <small>({camp.clicked || 0})</small>
+                            </span>
+                          </td>
+                          <td>
+                            <span className="hist-row-open-icon" aria-hidden="true">
+                              <ArrowUpRight size={16} />
+                            </span>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
               </div>
             )}
           </section>
 
-          {/* Modern Audit Log — Rich Card-Rows & Cards Grid Toggle */}
+          {/* Precision Audit Log Ledger & Minimal Cards View */}
           <section className="hist-panel" aria-label="All dispatched campaigns">
             <div className="hist-panel__head">
               <div>
@@ -1418,10 +1466,10 @@ export default function HistoryPage() {
                 </span>
                 <div className="hist-panel__title-row">
                   <h2>All dispatched campaigns</h2>
-                  <span className="hist-date-chip">{filtered.length} shown</span>
+                  <span className="hist-date-chip">{filtered.length} records</span>
                 </div>
                 <p className="hist-panel__sub">
-                  Inspect recipient-level Brevo events, sync live statuses, or switch between list and card views
+                  Complete dispatch ledger with sortable columns, live Brevo sync, and recipient-level inspection
                 </p>
               </div>
 
@@ -1455,7 +1503,7 @@ export default function HistoryPage() {
                     type="button"
                     className={auditView === "list" ? "is-active" : ""}
                     onClick={() => setAuditView("list")}
-                    title="List view"
+                    title="Ledger table view"
                   >
                     <List size={13} />
                   </button>
@@ -1499,112 +1547,144 @@ export default function HistoryPage() {
                 )}
               </div>
             ) : auditView === "list" ? (
-              <div className="hist-audit-list">
-                {filtered.map((item) => {
-                  const eff = Math.max(0, item.total - (item.skipped || 0));
-                  const delPct = safePct(item.delivered || 0, eff);
-                  const isRowSyncing = syncingId === item.id;
-                  const stateClass =
-                    item.status === "Sending"
-                      ? " is-sending"
-                      : item.status === "Draft"
-                        ? " is-draft"
-                        : item.failed > 0
-                          ? " has-fail"
-                          : "";
+              <div className="hist-matrix-wrap">
+                <table className="hist-matrix" style={{ minWidth: "940px" }}>
+                  <thead>
+                    <tr>
+                      <th>Campaign</th>
+                      <th>
+                        <button
+                          type="button"
+                          className={`hist-sort-btn${sortField === "date" ? " is-active" : ""}`}
+                          onClick={() => handleSort("date")}
+                        >
+                          <span>Sent On</span>
+                          <ArrowUpDown size={11} />
+                        </button>
+                      </th>
+                      <th>Status</th>
+                      <th>
+                        <button
+                          type="button"
+                          className={`hist-sort-btn${sortField === "delivered" ? " is-active" : ""}`}
+                          onClick={() => handleSort("delivered")}
+                        >
+                          <span>Delivery</span>
+                          <ArrowUpDown size={11} />
+                        </button>
+                      </th>
+                      <th className="is-num">
+                        <button
+                          type="button"
+                          className={`hist-sort-btn${sortField === "opened" ? " is-active" : ""}`}
+                          onClick={() => handleSort("opened")}
+                        >
+                          <span>Engagement</span>
+                          <ArrowUpDown size={11} />
+                        </button>
+                      </th>
+                      <th className="is-num">Issues</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filtered.map((item) => {
+                      const eff = Math.max(0, item.total - (item.skipped || 0));
+                      const delPct = safePct(item.delivered || 0, eff);
+                      const isRowSyncing = syncingId === item.id;
+                      const statusSlug = item.status.toLowerCase();
 
-                  return (
-                    <article
-                      key={item.id}
-                      className={`hist-audit-row${stateClass}`}
-                      onClick={() => void handleOpenDetail(item)}
-                    >
-                      <span className="hist-audit-avatar" aria-hidden="true">
-                        {getMonogram(item.campaignTitle)}
-                      </span>
-
-                      <div className="hist-audit-main">
-                        <div className="hist-audit-main__title-row">
-                          <strong title={item.campaignTitle}>{item.campaignTitle}</strong>
-                          <span
-                            className={`ec-status-pill ec-status-pill--${item.status.toLowerCase()}`}
-                          >
-                            {item.status}
-                          </span>
-                        </div>
-                        <div className="hist-audit-main__subject" title={item.subject}>
-                          {item.subject || "(No subject)"}
-                        </div>
-                        <div className="hist-audit-main__meta">
-                          <span>{item.senderEmail}</span>
-                          <span>·</span>
-                          <span>{formatShortDate(item.date)}</span>
-                          {item.lastSyncedAt && (
-                            <>
-                              <span>·</span>
-                              <span style={{ color: "#0f766e", fontWeight: 600 }}>
-                                Synced
+                      return (
+                        <tr key={item.id} onClick={() => void handleOpenDetail(item)}>
+                          <td>
+                            <div className="hist-matrix-title" style={{ maxWidth: "330px" }}>
+                              <strong title={item.campaignTitle}>{item.campaignTitle}</strong>
+                              <span title={item.subject}>
+                                {item.subject || "(No subject)"}
                               </span>
-                            </>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="hist-audit-bar">
-                        <small>
-                          <span>Inbox delivery</span>
-                          <b>{delPct}%</b>
-                        </small>
-                        <StackedCampaignBar item={item} />
-                      </div>
-
-                      <div className="hist-audit-metrics">
-                        <div className="hist-metric-box hist-metric-box--green">
-                          <span>Deliv</span>
-                          <strong>{item.delivered || 0}</strong>
-                        </div>
-                        <div className="hist-metric-box hist-metric-box--blue">
-                          <span>Open</span>
-                          <strong>{item.opened || 0}</strong>
-                        </div>
-                        <div className="hist-metric-box hist-metric-box--indigo">
-                          <span>Click</span>
-                          <strong>{item.clicked || 0}</strong>
-                        </div>
-                        <div className={`hist-metric-box${item.failed > 0 ? " hist-metric-box--red" : ""}`}>
-                          <span>Fail</span>
-                          <strong>{item.failed || 0}</strong>
-                        </div>
-                      </div>
-
-                      <div
-                        className="hist-row-actions"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <button
-                          type="button"
-                          className="hist-icon-btn"
-                          title="Sync this campaign from Brevo"
-                          disabled={isRowSyncing}
-                          onClick={() => void handleSyncSingle(item.id)}
-                        >
-                          <RefreshCw
-                            size={14}
-                            className={isRowSyncing ? "hist-spin" : undefined}
-                          />
-                        </button>
-                        <button
-                          type="button"
-                          className="hist-report-btn"
-                          onClick={() => void handleOpenDetail(item)}
-                        >
-                          <Eye size={13} />
-                          <span>Inspect</span>
-                        </button>
-                      </div>
-                    </article>
-                  );
-                })}
+                            </div>
+                          </td>
+                          <td style={{ whiteSpace: "nowrap" }}>
+                            <div style={{ fontSize: "0.8rem", fontWeight: 600, color: "#0f172a" }}>
+                              {formatShortDate(item.date)}
+                            </div>
+                            <div style={{ fontSize: "0.7rem", color: "#94a3b8", display: "flex", alignItems: "center", gap: "0.4rem" }}>
+                              <span>{item.senderEmail}</span>
+                              {item.lastSyncedAt && (
+                                <span className="hist-sync-chip">
+                                  <CheckCircle2 size={10} />
+                                  Synced
+                                </span>
+                              )}
+                            </div>
+                          </td>
+                          <td>
+                            <span className={`hist-status-tag hist-status-tag--${statusSlug}`}>
+                              <i />
+                              {item.status}
+                            </span>
+                          </td>
+                          <td>
+                            <div className="hist-deliv-cell">
+                              <div className="hist-deliv-cell__top">
+                                <strong>
+                                  {item.delivered || 0} / {item.total}
+                                </strong>
+                                <span>{delPct}%</span>
+                              </div>
+                              <StackedCampaignBar item={item} />
+                            </div>
+                          </td>
+                          <td className="is-num">
+                            <div className="hist-eng-cell">
+                              <span title="Opened">
+                                <MailOpen size={13} color="#0284c7" />
+                                {item.opened || 0}
+                              </span>
+                              <span title="Clicked">
+                                <MousePointerClick size={13} color="#4f46e5" />
+                                {item.clicked || 0}
+                              </span>
+                            </div>
+                          </td>
+                          <td
+                            className="is-num"
+                            style={{
+                              fontWeight: item.failed > 0 ? 700 : 500,
+                              color: item.failed > 0 ? "#dc2626" : "#94a3b8",
+                            }}
+                          >
+                            {item.failed || 0}
+                          </td>
+                          <td onClick={(e) => e.stopPropagation()}>
+                            <div className="hist-row-actions">
+                              <button
+                                type="button"
+                                className="hist-icon-btn"
+                                title="Sync this campaign from Brevo"
+                                disabled={isRowSyncing}
+                                onClick={() => void handleSyncSingle(item.id)}
+                              >
+                                <RefreshCw
+                                  size={13}
+                                  className={isRowSyncing ? "hist-spin" : undefined}
+                                />
+                              </button>
+                              <button
+                                type="button"
+                                className="hist-report-btn"
+                                onClick={() => void handleOpenDetail(item)}
+                              >
+                                <Eye size={13} />
+                                <span>Report</span>
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
               </div>
             ) : (
               <div className="hist-audit-grid">
@@ -1612,6 +1692,7 @@ export default function HistoryPage() {
                   const eff = Math.max(0, item.total - (item.skipped || 0));
                   const delPct = safePct(item.delivered || 0, eff);
                   const isRowSyncing = syncingId === item.id;
+                  const statusSlug = item.status.toLowerCase();
 
                   return (
                     <article
@@ -1620,48 +1701,50 @@ export default function HistoryPage() {
                       onClick={() => void handleOpenDetail(item)}
                     >
                       <div className="hist-grid-card__head">
-                        <div className="hist-audit-main">
-                          <div className="hist-audit-main__title-row">
-                            <strong title={item.campaignTitle}>{item.campaignTitle}</strong>
-                          </div>
-                          <div className="hist-audit-main__subject" title={item.subject}>
-                            {item.subject || "(No subject)"}
-                          </div>
-                          <div className="hist-audit-main__meta">
-                            <span
-                              className={`ec-status-pill ec-status-pill--${item.status.toLowerCase()}`}
-                            >
-                              {item.status}
-                            </span>
-                            <span>{formatShortDate(item.date)}</span>
-                          </div>
+                        <div className="hist-grid-card__title">
+                          <strong title={item.campaignTitle}>{item.campaignTitle}</strong>
+                          <span title={item.subject}>{item.subject || "(No subject)"}</span>
                         </div>
-                        <div style={{ textAlign: "center" }}>
-                          <MiniRing pct={delPct} color={delPct >= 80 ? "#10b981" : "#f59e0b"} />
-                          <div style={{ fontSize: "0.66rem", fontWeight: 700, color: "#475569" }}>
-                            {delPct}%
-                          </div>
-                        </div>
+                        <span className={`hist-status-tag hist-status-tag--${statusSlug}`}>
+                          <i />
+                          {item.status}
+                        </span>
                       </div>
 
-                      <StackedCampaignBar item={item} />
+                      <div>
+                        <div
+                          style={{
+                            display: "flex",
+                            justifyContent: "space-between",
+                            fontSize: "0.73rem",
+                            color: "#64748b",
+                            marginBottom: "0.35rem",
+                          }}
+                        >
+                          <span>Delivery progress</span>
+                          <strong style={{ color: "#0f172a" }}>{delPct}%</strong>
+                        </div>
+                        <StackedCampaignBar item={item} />
+                      </div>
 
-                      <div className="hist-audit-metrics">
-                        <div className="hist-metric-box hist-metric-box--green">
+                      <div className="hist-grid-card__stats">
+                        <div>
                           <span>Deliv</span>
-                          <strong>{item.delivered || 0}/{item.total}</strong>
+                          <strong style={{ color: "#059669" }}>{item.delivered || 0}</strong>
                         </div>
-                        <div className="hist-metric-box hist-metric-box--blue">
+                        <div>
                           <span>Open</span>
-                          <strong>{item.opened || 0}</strong>
+                          <strong style={{ color: "#0284c7" }}>{item.opened || 0}</strong>
                         </div>
-                        <div className="hist-metric-box hist-metric-box--indigo">
+                        <div>
                           <span>Click</span>
-                          <strong>{item.clicked || 0}</strong>
+                          <strong style={{ color: "#4f46e5" }}>{item.clicked || 0}</strong>
                         </div>
-                        <div className={`hist-metric-box${item.failed > 0 ? " hist-metric-box--red" : ""}`}>
+                        <div>
                           <span>Fail</span>
-                          <strong>{item.failed || 0}</strong>
+                          <strong style={{ color: item.failed > 0 ? "#dc2626" : "#94a3b8" }}>
+                            {item.failed || 0}
+                          </strong>
                         </div>
                       </div>
 
@@ -1669,8 +1752,8 @@ export default function HistoryPage() {
                         className="hist-grid-card__foot"
                         onClick={(e) => e.stopPropagation()}
                       >
-                        <span style={{ fontSize: "0.73rem", color: "#64748b" }}>
-                          {item.senderEmail}
+                        <span style={{ fontSize: "0.72rem", color: "#64748b" }}>
+                          {formatShortDate(item.date)}
                         </span>
                         <div className="hist-row-actions">
                           <button
@@ -1681,7 +1764,7 @@ export default function HistoryPage() {
                             onClick={() => void handleSyncSingle(item.id)}
                           >
                             <RefreshCw
-                              size={14}
+                              size={13}
                               className={isRowSyncing ? "hist-spin" : undefined}
                             />
                           </button>
@@ -1691,7 +1774,7 @@ export default function HistoryPage() {
                             onClick={() => void handleOpenDetail(item)}
                           >
                             <Eye size={13} />
-                            <span>Inspect</span>
+                            <span>Report</span>
                           </button>
                         </div>
                       </div>
