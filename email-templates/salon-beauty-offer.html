@@ -37,6 +37,17 @@
         font-size: 25px !important;
         line-height: 1.24 !important;
       }
+      .sb-cover-title {
+        font-size: 27px !important;
+        line-height: 1.2 !important;
+      }
+      .sb-cover-pad {
+        padding: 18px 20px 26px !important;
+      }
+      .sb-pill-row {
+        display: inline-block !important;
+        margin: 4px 3px !important;
+      }
       .sb-header-stack {
         display: block !important;
         width: 100% !important;
@@ -118,14 +129,9 @@
         <!-- Main 600px Eucalyptus Sage & Pearl Lavender Luxury Beauty Sheet (Zero Black Anywhere) -->
         <table role="presentation" width="600" cellspacing="0" cellpadding="0" border="0" class="sb-sheet" style="max-width:600px;width:100%;background-color:#ffffff;box-shadow:0 22px 54px rgba(108,74,138,0.12);overflow:hidden;border-radius:10px;">
 
-          <!-- Top 4px Signature Gradient Ribbon (Eucalyptus Teal -> Platinum -> Iris Lavender) -->
+          <!-- Luxury Dual-Tone Silk Masthead + Editorial Cover Hook (Seamless Eucalyptus Left | Pearl Center | Lavender Right) -->
           <tr>
-            <td style="height:4px;line-height:4px;font-size:0;background-color:#3c797c;background-image:linear-gradient(90deg,#2f686b 0%,#8ab2b3 32%,#e4dbf0 50%,#a88ac4 72%,#6c4a8a 100%);">&nbsp;</td>
-          </tr>
-
-          <!-- Luxury Dual-Tone Silk Masthead (Mirrors the Eucalyptus Left | Pearl Center | Lavender Right Hero) -->
-          <tr>
-            <td class="sb-pad" style="background-color:#eef4f5;background-image:linear-gradient(105deg,#d6e8e7 0%,#ecf4f4 36%,#faf8fc 50%,#f2eaf9 66%,#e1d3ee 100%);padding:22px 32px;">
+            <td class="sb-pad" style="background-color:#eef4f5;background-image:linear-gradient(105deg,#d6e8e7 0%,#ecf4f4 36%,#faf8fc 50%,#f2eaf9 66%,#e1d3ee 100%);padding:22px 32px 6px;">
               <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
                 <tr>
                   <td align="left" valign="middle" class="sb-header-stack">
@@ -150,6 +156,41 @@
                   </td>
                 </tr>
               </table>
+            </td>
+          </tr>
+
+          <!-- Engaging Magazine-Cover Intro Above the Hero Image -->
+          <tr>
+            <td align="center" class="sb-cover-pad" style="background-color:#eef4f5;background-image:linear-gradient(105deg,#d6e8e7 0%,#ecf4f4 36%,#faf8fc 50%,#f2eaf9 66%,#e1d3ee 100%);padding:18px 40px 28px;text-align:center;">
+              <p style="margin:0 0 10px;font-size:10px;font-weight:700;letter-spacing:0.18em;text-transform:uppercase;color:#2f686b;">
+                First Impressions Win Clients
+              </p>
+
+              <h1 class="sb-cover-title" style="margin:0 0 12px;font-family:Georgia,'Times New Roman',Times,serif;font-size:33px;line-height:1.18;font-weight:400;color:#33293f;letter-spacing:-0.01em;">
+                Your next loyal client is<br />
+                already searching for <span style="color:#6c4a8a;font-style:italic;">{{business_name}}</span>
+              </h1>
+
+              <p style="margin:0 auto 18px;max-width:445px;font-size:14.2px;line-height:1.62;color:#4e435b;">
+                Imagine them falling in love with your salon <em>before</em> they even step through the door. We&rsquo;d love to design your first page completely free — zero risk, just pure wow.
+              </p>
+
+              <!-- 3 Frosted Scannable Highlight Pills -->
+              <div style="text-align:center;margin:0 0 14px;">
+                <span class="sb-pill-row" style="display:inline-block;margin:0 4px;padding:6px 13px;border-radius:999px;background-color:rgba(255,255,255,0.88);border:1px solid #b6d0cf;font-size:11.5px;font-weight:700;color:#2f686b;white-space:nowrap;">
+                  &#10022; Free First Page
+                </span>
+                <span class="sb-pill-row" style="display:inline-block;margin:0 4px;padding:6px 13px;border-radius:999px;background-color:rgba(255,255,255,0.88);border:1px solid #cbb8dc;font-size:11.5px;font-weight:700;color:#6c4a8a;white-space:nowrap;">
+                  &#10022; Zero Hidden Fee
+                </span>
+                <span class="sb-pill-row" style="display:inline-block;margin:0 4px;padding:6px 13px;border-radius:999px;background-color:rgba(255,255,255,0.88);border:1px solid #b6d0cf;font-size:11.5px;font-weight:700;color:#2f686b;white-space:nowrap;">
+                  &#10022; Pay Only If You Love It
+                </span>
+              </div>
+
+              <p style="margin:0;font-size:11px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;color:#756883;">
+                Scroll down to explore &darr;
+              </p>
             </td>
           </tr>
 
@@ -242,10 +283,10 @@
                             style="display:block;width:150px;height:auto;margin:0 auto 14px;border:0;"
                           />
 
-                          <h1 class="sb-hero-title" style="margin:0 0 14px;font-family:Georgia,'Times New Roman',Times,serif;font-size:29px;line-height:1.25;font-weight:400;color:#33293f;">
+                          <h2 class="sb-hero-title" style="margin:0 0 14px;font-family:Georgia,'Times New Roman',Times,serif;font-size:29px;line-height:1.25;font-weight:400;color:#33293f;">
                             A gorgeous website worthy of<br />
                             <span style="color:#3c797c;font-style:italic;">{{business_name}}</span>
-                          </h1>
+                          </h2>
 
                           <p style="margin:0 auto;max-width:455px;font-size:14.5px;line-height:1.72;color:#4e435b;">
                             Hello <strong style="color:#33293f;">{{name}}</strong>, today customers check a salon online before they book a visit. Whether you run a men&rsquo;s grooming salon, a ladies&rsquo; beauty parlour, or a unisex studio, we build and redesign websites in a calm, luxury style that brings more local customers straight to you.
