@@ -92,6 +92,12 @@
       .bs-link-nowrap {
         white-space: nowrap !important;
       }
+      .bs-motif-rail {
+        display: none !important;
+        width: 0 !important;
+        max-width: 0 !important;
+        overflow: hidden !important;
+      }
     }
   </style>
 </head>
@@ -142,12 +148,19 @@
             </td>
           </tr>
 
-          <!-- Seamless 50/50 Champagne Gold & Blush Rose Label Strip -->
+          <!-- Seamless 50/50 Champagne Gold & Blush Rose Label Strip with Moustache & Rose Icons -->
           <tr>
             <td style="padding:0;">
               <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
                 <tr>
-                  <td width="50%" align="center" valign="middle" class="bs-dual-col bs-dual-first" style="background-color:#f3e3c9;padding:13px 16px;">
+                  <td width="50%" align="center" valign="middle" class="bs-dual-col bs-dual-first" style="background-color:#f3e3c9;padding:14px 16px;">
+                    <img
+                      src="https://mail.jervix.com/assets/salon-icon-moustache.png"
+                      alt=""
+                      width="36"
+                      height="16"
+                      style="display:block;width:36px;height:16px;margin:0 auto 5px;border:0;"
+                    />
                     <div style="font-size:9.5px;font-weight:700;letter-spacing:0.16em;text-transform:uppercase;color:#8c652b;">
                       For Men
                     </div>
@@ -155,7 +168,14 @@
                       Hair, Beard &amp; Grooming
                     </div>
                   </td>
-                  <td width="50%" align="center" valign="middle" class="bs-dual-col" style="background-color:#f8dce2;border-left:1px solid #d5b47c;padding:13px 16px;">
+                  <td width="50%" align="center" valign="middle" class="bs-dual-col" style="background-color:#f8dce2;border-left:1px solid #d5b47c;padding:14px 16px;">
+                    <img
+                      src="https://mail.jervix.com/assets/salon-icon-rose.png"
+                      alt=""
+                      width="26"
+                      height="26"
+                      style="display:block;width:26px;height:26px;margin:0 auto 2px;border:0;"
+                    />
                     <div style="font-size:9.5px;font-weight:700;letter-spacing:0.16em;text-transform:uppercase;color:#9e425a;">
                       For Women
                     </div>
@@ -168,22 +188,49 @@
             </td>
           </tr>
 
-          <!-- Luminous Pearl-Ivory Intro -->
+          <!-- Luminous Pearl-Ivory Intro Flanked by Subtle Left (Moustache/Scissors) & Right (Rose Petals) Motifs -->
           <tr>
-            <td class="bs-pad" style="background-color:#fffaf8;padding:36px 38px 30px;text-align:center;">
-              <p style="margin:0 0 10px;font-size:10px;font-weight:700;letter-spacing:0.16em;text-transform:uppercase;color:#a05166;">
-                For Men&rsquo;s Salons, Ladies&rsquo; Parlours &amp; Unisex Studios
-              </p>
-              <div style="width:44px;height:1.5px;background-color:#d5b47c;margin:0 auto 16px;font-size:0;line-height:0;">&nbsp;</div>
+            <td style="background-color:#fffaf8;padding:0;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+                <tr>
+                  <td width="44" valign="middle" class="bs-motif-rail" style="padding:12px 0 12px 4px;text-align:center;">
+                    <img
+                      src="https://mail.jervix.com/assets/salon-motif-left.png"
+                      alt=""
+                      width="36"
+                      style="display:block;width:36px;height:auto;margin:0 auto;border:0;opacity:0.85;"
+                    />
+                  </td>
+                  <td valign="middle" class="bs-pad" style="padding:32px 18px 28px;text-align:center;">
+                    <p style="margin:0 0 8px;font-size:10px;font-weight:700;letter-spacing:0.16em;text-transform:uppercase;color:#a05166;">
+                      For Men&rsquo;s Salons, Ladies&rsquo; Parlours &amp; Unisex Studios
+                    </p>
+                    <img
+                      src="https://mail.jervix.com/assets/salon-divider.png"
+                      alt=""
+                      width="150"
+                      style="display:block;width:150px;height:auto;margin:0 auto 14px;border:0;"
+                    />
 
-              <h1 class="bs-hero-title" style="margin:0 0 14px;font-family:Georgia,'Times New Roman',Times,serif;font-size:29px;line-height:1.25;font-weight:400;color:#4a2c35;">
-                A gorgeous website worthy of<br />
-                <span style="color:#b05069;font-style:italic;">{{business_name}}</span>
-              </h1>
+                    <h1 class="bs-hero-title" style="margin:0 0 14px;font-family:Georgia,'Times New Roman',Times,serif;font-size:29px;line-height:1.25;font-weight:400;color:#4a2c35;">
+                      A gorgeous website worthy of<br />
+                      <span style="color:#b05069;font-style:italic;">{{business_name}}</span>
+                    </h1>
 
-              <p style="margin:0 auto;max-width:480px;font-size:14.5px;line-height:1.72;color:#6f525a;">
-                Namaste <strong style="color:#4a2c35;">{{name}}</strong>, today customers check a salon online before they book a visit. Whether you run a men&rsquo;s grooming salon, a ladies&rsquo; beauty parlour, or a unisex studio in Bihar, we build and redesign websites in a warm, luxury style that brings more local customers straight to you.
-              </p>
+                    <p style="margin:0 auto;max-width:455px;font-size:14.5px;line-height:1.72;color:#6f525a;">
+                      Namaste <strong style="color:#4a2c35;">{{name}}</strong>, today customers check a salon online before they book a visit. Whether you run a men&rsquo;s grooming salon, a ladies&rsquo; beauty parlour, or a unisex studio in Bihar, we build and redesign websites in a warm, luxury style that brings more local customers straight to you.
+                    </p>
+                  </td>
+                  <td width="44" valign="middle" class="bs-motif-rail" style="padding:12px 4px 12px 0;text-align:center;">
+                    <img
+                      src="https://mail.jervix.com/assets/salon-motif-right.png"
+                      alt=""
+                      width="36"
+                      style="display:block;width:36px;height:auto;margin:0 auto;border:0;opacity:0.9;"
+                    />
+                  </td>
+                </tr>
+              </table>
             </td>
           </tr>
 
@@ -202,88 +249,110 @@
             </td>
           </tr>
 
-          <!-- Pure White Services Editorial List with Gold & Blush-Pink Alternating Badges -->
+          <!-- Pure White Services Editorial List Framed by Subtle Moustache/Scissors & Rose Petals Rails -->
           <tr>
-            <td class="bs-pad" style="background-color:#ffffff;padding:38px 38px 20px;">
-              <p style="margin:0 0 6px;font-size:10px;font-weight:700;letter-spacing:0.15em;text-transform:uppercase;color:#a87a35;">
-                Crafted For Beauty &amp; Growth
-              </p>
-              <h2 style="margin:0 0 26px;font-family:Georgia,'Times New Roman',Times,serif;font-size:22px;line-height:1.28;font-weight:400;color:#4a2c35;">
-                Everything your salon needs to shine online
-              </h2>
-
-              <!-- 01 -->
-              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-top:1px solid #f0e1e4;">
+            <td style="background-color:#ffffff;padding:0;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
                 <tr>
-                  <td width="46" valign="top" style="padding:18px 0;">
-                    <span style="display:inline-block;width:28px;height:28px;line-height:28px;text-align:center;border-radius:999px;background-color:#f3e3c9;color:#805b22;font-size:11px;font-weight:700;">
-                      01
-                    </span>
+                  <td width="42" valign="middle" class="bs-motif-rail" style="padding:18px 0 18px 4px;text-align:center;">
+                    <img
+                      src="https://mail.jervix.com/assets/salon-motif-left.png"
+                      alt=""
+                      width="34"
+                      style="display:block;width:34px;height:auto;margin:0 auto;border:0;opacity:0.75;"
+                    />
                   </td>
-                  <td valign="top" style="padding:17px 0;">
-                    <div style="font-size:15px;font-weight:700;color:#4a2c35;margin-bottom:4px;">
-                      Premium New Website Build
-                    </div>
-                    <div style="font-size:13.5px;line-height:1.62;color:#6f525a;">
-                      A classy, mobile-friendly website that clearly presents your haircuts, grooming, skincare, bridal packages, price list, gallery photos, and timings.
-                    </div>
-                  </td>
-                </tr>
-              </table>
+                  <td valign="top" class="bs-pad" style="padding:36px 14px 24px;">
+                    <p style="margin:0 0 6px;font-size:10px;font-weight:700;letter-spacing:0.15em;text-transform:uppercase;color:#a87a35;">
+                      Crafted For Beauty &amp; Growth
+                    </p>
+                    <h2 style="margin:0 0 24px;font-family:Georgia,'Times New Roman',Times,serif;font-size:22px;line-height:1.28;font-weight:400;color:#4a2c35;">
+                      Everything your salon needs to shine online
+                    </h2>
 
-              <!-- 02 -->
-              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-top:1px solid #f0e1e4;">
-                <tr>
-                  <td width="46" valign="top" style="padding:18px 0;">
-                    <span style="display:inline-block;width:28px;height:28px;line-height:28px;text-align:center;border-radius:999px;background-color:#f8dce2;color:#a0435b;font-size:11px;font-weight:700;">
-                      02
-                    </span>
-                  </td>
-                  <td valign="top" style="padding:17px 0;">
-                    <div style="font-size:15px;font-weight:700;color:#4a2c35;margin-bottom:4px;">
-                      Complete Website Redesign
-                    </div>
-                    <div style="font-size:13.5px;line-height:1.62;color:#6f525a;">
-                      Already have a website? We redesign it completely into a fresh, glamorous, modern look so customers immediately trust {{business_name}}.
-                    </div>
-                  </td>
-                </tr>
-              </table>
+                    <!-- 01 -->
+                    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-top:1px solid #f0e1e4;">
+                      <tr>
+                        <td width="44" valign="top" style="padding:17px 0;">
+                          <span style="display:inline-block;width:28px;height:28px;line-height:28px;text-align:center;border-radius:999px;background-color:#f3e3c9;color:#805b22;font-size:11px;font-weight:700;">
+                            01
+                          </span>
+                        </td>
+                        <td valign="top" style="padding:16px 0;">
+                          <div style="font-size:15px;font-weight:700;color:#4a2c35;margin-bottom:4px;">
+                            Premium New Website Build
+                          </div>
+                          <div style="font-size:13.5px;line-height:1.62;color:#6f525a;">
+                            A classy, mobile-friendly website that clearly presents your haircuts, grooming, skincare, bridal packages, price list, gallery photos, and timings.
+                          </div>
+                        </td>
+                      </tr>
+                    </table>
 
-              <!-- 03 -->
-              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-top:1px solid #f0e1e4;">
-                <tr>
-                  <td width="46" valign="top" style="padding:18px 0;">
-                    <span style="display:inline-block;width:28px;height:28px;line-height:28px;text-align:center;border-radius:999px;background-color:#f3e3c9;color:#805b22;font-size:11px;font-weight:700;">
-                      03
-                    </span>
-                  </td>
-                  <td valign="top" style="padding:17px 0;">
-                    <div style="font-size:15px;font-weight:700;color:#4a2c35;margin-bottom:4px;">
-                      More Local Customers &amp; Bookings
-                    </div>
-                    <div style="font-size:13.5px;line-height:1.62;color:#6f525a;">
-                      Local Google visibility with easy call, map, and WhatsApp booking buttons helps nearby customers reach you quickly and grow your daily income.
-                    </div>
-                  </td>
-                </tr>
-              </table>
+                    <!-- 02 -->
+                    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-top:1px solid #f0e1e4;">
+                      <tr>
+                        <td width="44" valign="top" style="padding:17px 0;">
+                          <span style="display:inline-block;width:28px;height:28px;line-height:28px;text-align:center;border-radius:999px;background-color:#f8dce2;color:#a0435b;font-size:11px;font-weight:700;">
+                            02
+                          </span>
+                        </td>
+                        <td valign="top" style="padding:16px 0;">
+                          <div style="font-size:15px;font-weight:700;color:#4a2c35;margin-bottom:4px;">
+                            Complete Website Redesign
+                          </div>
+                          <div style="font-size:13.5px;line-height:1.62;color:#6f525a;">
+                            Already have a website? We redesign it completely into a fresh, glamorous, modern look so customers immediately trust {{business_name}}.
+                          </div>
+                        </td>
+                      </tr>
+                    </table>
 
-              <!-- 04 -->
-              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-top:1px solid #f0e1e4;border-bottom:1px solid #f0e1e4;">
-                <tr>
-                  <td width="46" valign="top" style="padding:18px 0;">
-                    <span style="display:inline-block;width:28px;height:28px;line-height:28px;text-align:center;border-radius:999px;background-color:#f8dce2;color:#a0435b;font-size:11px;font-weight:700;">
-                      04
-                    </span>
+                    <!-- 03 -->
+                    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-top:1px solid #f0e1e4;">
+                      <tr>
+                        <td width="44" valign="top" style="padding:17px 0;">
+                          <span style="display:inline-block;width:28px;height:28px;line-height:28px;text-align:center;border-radius:999px;background-color:#f3e3c9;color:#805b22;font-size:11px;font-weight:700;">
+                            03
+                          </span>
+                        </td>
+                        <td valign="top" style="padding:16px 0;">
+                          <div style="font-size:15px;font-weight:700;color:#4a2c35;margin-bottom:4px;">
+                            More Local Customers &amp; Bookings
+                          </div>
+                          <div style="font-size:13.5px;line-height:1.62;color:#6f525a;">
+                            Local Google visibility with easy call, map, and WhatsApp booking buttons helps nearby customers reach you quickly and grow your daily income.
+                          </div>
+                        </td>
+                      </tr>
+                    </table>
+
+                    <!-- 04 -->
+                    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-top:1px solid #f0e1e4;border-bottom:1px solid #f0e1e4;">
+                      <tr>
+                        <td width="44" valign="top" style="padding:17px 0;">
+                          <span style="display:inline-block;width:28px;height:28px;line-height:28px;text-align:center;border-radius:999px;background-color:#f8dce2;color:#a0435b;font-size:11px;font-weight:700;">
+                            04
+                          </span>
+                        </td>
+                        <td valign="top" style="padding:16px 0;">
+                          <div style="font-size:15px;font-weight:700;color:#4a2c35;margin-bottom:4px;">
+                            Easy Updates &amp; Ongoing Support
+                          </div>
+                          <div style="font-size:13.5px;line-height:1.62;color:#6f525a;">
+                            Want to add new bridal offers, festive deals, or fresh photos later? We handle updates, speed, and security so you focus on your clients.
+                          </div>
+                        </td>
+                      </tr>
+                    </table>
                   </td>
-                  <td valign="top" style="padding:17px 0;">
-                    <div style="font-size:15px;font-weight:700;color:#4a2c35;margin-bottom:4px;">
-                      Easy Updates &amp; Ongoing Support
-                    </div>
-                    <div style="font-size:13.5px;line-height:1.62;color:#6f525a;">
-                      Want to add new bridal offers, festive deals, or fresh photos later? We handle updates, speed, and security so you focus on your clients.
-                    </div>
+                  <td width="42" valign="middle" class="bs-motif-rail" style="padding:18px 4px 18px 0;text-align:center;">
+                    <img
+                      src="https://mail.jervix.com/assets/salon-motif-right.png"
+                      alt=""
+                      width="34"
+                      style="display:block;width:34px;height:auto;margin:0 auto;border:0;opacity:0.85;"
+                    />
                   </td>
                 </tr>
               </table>
@@ -318,9 +387,15 @@
             </td>
           </tr>
 
-          <!-- Luminous Pure White CTA Section (Rose-Gold Primary Button) -->
+          <!-- Luminous Pure White CTA Section (Rose-Gold Primary Button + Decorative Divider) -->
           <tr>
-            <td class="bs-pad" style="background-color:#ffffff;padding:38px 36px 34px;text-align:center;">
+            <td class="bs-pad" style="background-color:#ffffff;padding:34px 36px 34px;text-align:center;">
+              <img
+                src="https://mail.jervix.com/assets/salon-divider.png"
+                alt=""
+                width="160"
+                style="display:block;width:160px;height:auto;margin:0 auto 14px;border:0;"
+              />
               <h2 style="margin:0 0 10px;font-family:Georgia,'Times New Roman',Times,serif;font-size:23px;line-height:1.28;font-weight:400;color:#4a2c35;">
                 See how {{business_name}} can look online
               </h2>
@@ -356,7 +431,21 @@
               </table>
 
               <p style="margin:24px 0 0;font-size:13px;line-height:1.62;color:#7d6068;">
-                We would be honoured to help {{business_name}} grow online.<br />
+                <img
+                  src="https://mail.jervix.com/assets/salon-icon-petal.png"
+                  alt=""
+                  width="14"
+                  height="14"
+                  style="display:inline-block;vertical-align:middle;width:14px;height:14px;margin-right:4px;border:0;"
+                />
+                We would be honoured to help {{business_name}} grow online.
+                <img
+                  src="https://mail.jervix.com/assets/salon-icon-petal.png"
+                  alt=""
+                  width="14"
+                  height="14"
+                  style="display:inline-block;vertical-align:middle;width:14px;height:14px;margin-left:4px;border:0;"
+                /><br />
                 Warm regards, <strong style="color:#4a2c35;">Team Jervix Technologies</strong>
               </p>
             </td>
