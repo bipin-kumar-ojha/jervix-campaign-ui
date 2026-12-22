@@ -269,12 +269,12 @@ export const STARTER_STUDIO_HTML = `<!DOCTYPE html>
           </tr>
           <tr>
             <td style="padding:22px 30px 16px;">
-              <img src="https://www.jervix.com/assets/logo.png" alt="Jervix Technologies" height="24" style="display:block;height:24px;width:auto;border:0;" />
+              <img src="https://mail.jervix.com/assets/logo.png" alt="Jervix Technologies" height="24" style="display:block;height:24px;width:auto;border:0;" />
             </td>
           </tr>
           <tr>
             <td style="padding:0 30px 20px;">
-              <img src="https://www.jervix.com/assets/jervix-homepage-edition.jpg" alt="Single-page homepage presentation" width="540" style="display:block;width:100%;max-width:540px;height:auto;border-radius:10px;border:1px solid #e2e8f0;" />
+              <img src="https://mail.jervix.com/assets/jervix-homepage-edition.jpg" alt="Single-page homepage presentation" width="540" style="display:block;width:100%;max-width:540px;height:auto;border-radius:10px;border:1px solid #e2e8f0;" />
             </td>
           </tr>
           <tr>
@@ -333,7 +333,7 @@ export const STUDIO_PASS_HTML = `<!DOCTYPE html>
               <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin-bottom:20px;">
                 <tr>
                   <td align="left" valign="middle">
-                    <img src="https://www.jervix.com/assets/logo-white.png" alt="Jervix Technologies" height="26" style="display:block;height:26px;width:auto;border:0;" />
+                    <img src="https://mail.jervix.com/assets/logo-white.png" alt="Jervix Technologies" height="26" style="display:block;height:26px;width:auto;border:0;" />
                   </td>
                   <td align="right" valign="middle">
                     <span style="display:inline-block;padding:5px 11px;border-radius:999px;background-color:rgba(223,194,125,0.18);border:1px solid rgba(223,194,125,0.5);color:#f3dfb0;font-size:10.5px;font-weight:700;letter-spacing:0.05em;text-transform:uppercase;white-space:nowrap;">
@@ -352,7 +352,7 @@ export const STUDIO_PASS_HTML = `<!DOCTYPE html>
               <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#ffffff;border-radius:16px;overflow:hidden;border:2px solid rgba(223,194,125,0.45);">
                 <tr>
                   <td style="padding:0;line-height:0;">
-                    <img src="https://www.jervix.com/assets/jervix-homepage-edition.jpg" alt="Bespoke single-page website architecture" width="540" style="display:block;width:100%;max-width:540px;height:auto;border:0;" />
+                    <img src="https://mail.jervix.com/assets/jervix-homepage-edition.jpg" alt="Bespoke single-page website architecture" width="540" style="display:block;width:100%;max-width:540px;height:auto;border:0;" />
                   </td>
                 </tr>
               </table>
@@ -447,6 +447,20 @@ function writeLocal<T>(key: string, value: T) {
 }
 
 const LOCAL_PREVIEW_ASSETS: Record<string, string> = {
+  "https://mail.jervix.com/assets/jervix-bihar-clinic-hero.jpg":
+    "/assets/jervix-bihar-clinic-hero.jpg",
+  "https://mail.jervix.com/assets/jervix-ai-blockchain-hero.jpg":
+    "/assets/jervix-ai-blockchain-hero.jpg",
+  "https://mail.jervix.com/assets/jervix-real-estate-hero.jpg":
+    "/assets/jervix-real-estate-hero.jpg",
+  "https://mail.jervix.com/assets/jervix-patna-coaching-hero.jpg":
+    "/assets/jervix-patna-coaching-hero.jpg",
+  "https://mail.jervix.com/assets/jervix-customer-spotlight-hero.jpg":
+    "/assets/jervix-customer-spotlight-hero.jpg",
+  "https://mail.jervix.com/assets/jervix-homepage-edition.jpg":
+    "/assets/jervix-homepage-edition.jpg",
+  "https://mail.jervix.com/assets/logo-white.png": "/assets/logo-white.png",
+  "https://mail.jervix.com/assets/logo.png": "/assets/logo.png",
   "https://www.jervix.com/assets/jervix-bihar-clinic-hero.jpg":
     "/assets/jervix-bihar-clinic-hero.jpg",
   "https://www.jervix.com/assets/jervix-ai-blockchain-hero.jpg":
