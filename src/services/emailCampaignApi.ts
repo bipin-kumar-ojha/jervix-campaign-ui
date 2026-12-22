@@ -478,6 +478,22 @@ function writeLocal<T>(key: string, value: T) {
 }
 
 const LOCAL_PREVIEW_ASSETS: Record<string, string> = {
+  "https://mail.jervix.com/assets/jervix-salon-global-hero.jpg":
+    "/assets/jervix-salon-global-hero.jpg",
+  "https://mail.jervix.com/assets/salon2-icon-moustache.png":
+    "/assets/salon2-icon-moustache.png",
+  "https://mail.jervix.com/assets/salon2-icon-blossom.png":
+    "/assets/salon2-icon-blossom.png",
+  "https://mail.jervix.com/assets/salon2-icon-petal.png":
+    "/assets/salon2-icon-petal.png",
+  "https://mail.jervix.com/assets/salon2-motif-left.png":
+    "/assets/salon2-motif-left.png",
+  "https://mail.jervix.com/assets/salon2-motif-right.png":
+    "/assets/salon2-motif-right.png",
+  "https://mail.jervix.com/assets/salon2-divider.png":
+    "/assets/salon2-divider.png",
+  "https://mail.jervix.com/assets/salon2-watermark-bg.jpg":
+    "/assets/salon2-watermark-bg.jpg",
   "https://mail.jervix.com/assets/jervix-bihar-salon-hero.jpg":
     "/assets/jervix-bihar-salon-hero.jpg",
   "https://mail.jervix.com/assets/salon-icon-moustache.png":
