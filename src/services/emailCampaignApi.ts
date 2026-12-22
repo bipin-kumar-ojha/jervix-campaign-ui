@@ -461,6 +461,8 @@ const LOCAL_PREVIEW_ASSETS: Record<string, string> = {
     "/assets/salon-motif-right.png",
   "https://mail.jervix.com/assets/salon-divider.png":
     "/assets/salon-divider.png",
+  "https://mail.jervix.com/assets/salon-watermark-bg.jpg":
+    "/assets/salon-watermark-bg.jpg",
   "https://mail.jervix.com/assets/jervix-bihar-clinic-hero.jpg":
     "/assets/jervix-bihar-clinic-hero.jpg",
   "https://mail.jervix.com/assets/jervix-ai-blockchain-hero.jpg":
