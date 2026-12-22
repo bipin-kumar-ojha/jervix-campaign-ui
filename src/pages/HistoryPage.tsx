@@ -3,6 +3,8 @@ import { Link } from "react-router-dom";
 import {
   getCampaignHistory,
   getCampaignHistoryById,
+  syncAllCampaignStatuses,
+  syncCampaignStatus,
   type CampaignHistoryRecord,
   type CampaignStatus,
 } from "../services/emailCampaignApi";
@@ -12,9 +14,12 @@ import { formatShortDate } from "../utils/csvParser";
 export default function HistoryPage() {
   const [history, setHistory] = useState<CampaignHistoryRecord[]>([]);
   const [loading, setLoading] = useState(true);
+  const [syncingAll, setSyncingAll] = useState(false);
+  const [syncingId, setSyncingId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<CampaignStatus | "All">("All");
   const [activeRecord, setActiveRecord] = useState<CampaignHistoryRecord | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const loadHistory = useCallback(async () => {
@@ -34,6 +39,39 @@ export default function HistoryPage() {
     void loadHistory();
   }, [loadHistory]);
 
+  const handleSyncAll = async () => {
+    setSyncingAll(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const result = await syncAllCampaignStatuses();
+      setHistory(result.records);
+      setNotice(result.message);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to sync statuses from Brevo.");
+    } finally {
+      setSyncingAll(false);
+    }
+  };
+
+  const handleSyncSingle = async (id: string) => {
+    setSyncingId(id);
+    setError(null);
+    setNotice(null);
+    try {
+      const result = await syncCampaignStatus(id);
+      setActiveRecord((current) => (current?.id === result.record.id ? result.record : current));
+      setHistory((prev) =>
+        prev.map((item) => (item.id === result.record.id ? result.record : item))
+      );
+      setNotice(result.message);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to sync campaign status from Brevo.");
+    } finally {
+      setSyncingId(null);
+    }
+  };
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return history.filter((item) => {
@@ -52,9 +90,12 @@ export default function HistoryPage() {
       (acc, cur) => ({
         total: acc.total + cur.total,
         sent: acc.sent + cur.sent,
+        delivered: acc.delivered + cur.delivered,
+        opened: acc.opened + cur.opened,
+        clicked: acc.clicked + cur.clicked,
         failed: acc.failed + cur.failed,
       }),
-      { total: 0, sent: 0, failed: 0 }
+      { total: 0, sent: 0, delivered: 0, opened: 0, clicked: 0, failed: 0 }
     );
   }, [history]);
 
@@ -82,10 +123,18 @@ export default function HistoryPage() {
                 Campaign <span>History</span>
               </h1>
               <p>
-                Inspect every dispatched campaign, delivery success rates, and recipient-level SMTP status notes.
+                Inspect live Brevo delivery statuses including bounces, opens, first openings, clicks, and unsubscribes.
               </p>
             </div>
             <div className="ec-hero__actions">
+              <button
+                type="button"
+                className="ec-hero-btn ec-hero-btn--ghost"
+                onClick={() => void handleSyncAll()}
+                disabled={syncingAll || loading}
+              >
+                {syncingAll ? "Syncing Brevo..." : "Sync Brevo Status"}
+              </button>
               <button
                 type="button"
                 className="ec-hero-btn ec-hero-btn--ghost"
@@ -103,6 +152,14 @@ export default function HistoryPage() {
       </section>
 
       <div className="ec-shell ec-body">
+        {notice && (
+          <div className="ec-banner ec-banner--success" role="status">
+            <span>{notice}</span>
+            <button type="button" onClick={() => setNotice(null)} aria-label="Dismiss">
+              ✕
+            </button>
+          </div>
+        )}
         {error && (
           <div className="ec-banner ec-banner--error" role="alert">
             <span>{error}</span>
@@ -115,33 +172,33 @@ export default function HistoryPage() {
         <section className="ec-kpi-grid">
           <article className="ec-kpi-card">
             <div className="ec-kpi-card__head">
-              <span>Total Campaigns</span>
+              <span>Delivered</span>
             </div>
-            <strong>{history.length}</strong>
-            <small>Logged dispatches</small>
+            <strong style={{ color: "#059669" }}>{totals.delivered}</strong>
+            <small>of {totals.total} recipients</small>
           </article>
           <article className="ec-kpi-card">
             <div className="ec-kpi-card__head">
-              <span>Recipients Targeted</span>
+              <span>Opened</span>
             </div>
-            <strong>{totals.total}</strong>
-            <small>Across all batches</small>
+            <strong style={{ color: "#0f766e" }}>{totals.opened}</strong>
+            <small>Unique / first openings</small>
           </article>
           <article className="ec-kpi-card">
             <div className="ec-kpi-card__head">
-              <span>Total Sent</span>
+              <span>Clicked</span>
             </div>
-            <strong style={{ color: "#059669" }}>{totals.sent}</strong>
-            <small>Accepted by relay</small>
+            <strong style={{ color: "#4338ca" }}>{totals.clicked}</strong>
+            <small>Link interactions</small>
           </article>
           <article className="ec-kpi-card">
             <div className="ec-kpi-card__head">
-              <span>Total Failed</span>
+              <span>Bounced / Failed</span>
             </div>
             <strong style={{ color: totals.failed > 0 ? "#dc2626" : "#0a2540" }}>
               {totals.failed}
             </strong>
-            <small>Review recipient logs</small>
+            <small>Click Sync Brevo to update</small>
           </article>
         </section>
 
@@ -183,8 +240,10 @@ export default function HistoryPage() {
                   <th>Campaign Title</th>
                   <th>Subject</th>
                   <th>Total</th>
-                  <th>Sent</th>
-                  <th>Failed</th>
+                  <th>Delivered</th>
+                  <th>Opened</th>
+                  <th>Clicked</th>
+                  <th>Bounced / Failed</th>
                   <th>Status</th>
                   <th>Date</th>
                 </tr>
@@ -192,13 +251,13 @@ export default function HistoryPage() {
               <tbody>
                 {loading ? (
                   <tr>
-                    <td colSpan={7} className="ec-empty-cell">
+                    <td colSpan={9} className="ec-empty-cell">
                       Loading history...
                     </td>
                   </tr>
                 ) : filtered.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="ec-empty-cell">
+                    <td colSpan={9} className="ec-empty-cell">
                       No matching campaigns found.
                     </td>
                   </tr>
@@ -211,7 +270,9 @@ export default function HistoryPage() {
                       </td>
                       <td className="ec-subject-cell">{item.subject}</td>
                       <td>{item.total}</td>
-                      <td className="is-num-green">{item.sent}</td>
+                      <td className="is-num-green">{item.delivered}</td>
+                      <td>{item.opened}</td>
+                      <td>{item.clicked}</td>
                       <td className={item.failed > 0 ? "is-num-red" : ""}>{item.failed}</td>
                       <td>
                         <span
@@ -233,6 +294,8 @@ export default function HistoryPage() {
       {activeRecord && (
         <HistoryDetailModal
           record={activeRecord}
+          syncing={syncingId === activeRecord.id}
+          onSync={() => void handleSyncSingle(activeRecord.id)}
           onClose={() => setActiveRecord(null)}
         />
       )}

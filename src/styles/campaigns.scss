@@ -1245,9 +1245,24 @@
   white-space: nowrap;
 
   &--completed,
-  &--sent {
+  &--delivered {
     background: #ecfdf5;
     color: #047857;
+  }
+
+  &--sent {
+    background: #f1f5f9;
+    color: #475569;
+  }
+
+  &--opened {
+    background: #e6fffa;
+    color: #0f766e;
+  }
+
+  &--clicked {
+    background: #eef2ff;
+    color: #4338ca;
   }
 
   &--sending,
@@ -1256,14 +1271,24 @@
     color: #1d4ed8;
   }
 
-  &--draft {
+  &--draft,
+  &--deferred {
     background: #fef3c7;
     color: #92400e;
   }
 
-  &--failed {
+  &--failed,
+  &--bounced,
+  &--blocked,
+  &--spam {
     background: #fef2f2;
     color: #b91c1c;
+  }
+
+  &--unsubscribed,
+  &--skipped {
+    background: #f1f5f9;
+    color: #64748b;
   }
 }
 

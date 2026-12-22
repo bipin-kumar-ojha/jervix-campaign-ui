@@ -395,11 +395,26 @@ export function TemplatePreviewModal({
 
 export function HistoryDetailModal({
   record,
+  syncing = false,
+  onSync,
   onClose,
 }: {
   record: CampaignHistoryRecord;
+  syncing?: boolean;
+  onSync?: () => void;
   onClose: () => void;
 }) {
+  const formatRecipientBadge = (rec: CampaignHistoryRecord["recipients"][number]) => {
+    if (rec.status === "Bounced") {
+      if (rec.detail.toLowerCase().includes("hard bounce")) return "Hard bounce";
+      if (rec.detail.toLowerCase().includes("soft bounce")) return "Soft bounce";
+    }
+    if (rec.status === "Opened" && rec.detail.toLowerCase().includes("first opening")) {
+      return "First opening";
+    }
+    return rec.status;
+  };
+
   return (
     <div className="ec-modal-backdrop" role="presentation" onClick={onClose}>
       <div
@@ -414,38 +429,64 @@ export function HistoryDetailModal({
             <span className="ec-modal__kicker">Campaign Report</span>
             <h2 id="ec-history-detail-title">{record.campaignTitle}</h2>
           </div>
-          <button
-            type="button"
-            className="ec-modal__close"
-            onClick={onClose}
-            aria-label="Close report"
-          >
-            <X size={16} />
-          </button>
+          <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+            {onSync && (
+              <button
+                type="button"
+                className="ec-btn ec-btn--ghost"
+                onClick={onSync}
+                disabled={syncing}
+                style={{ padding: "0.4rem 0.75rem", fontSize: "0.78rem" }}
+              >
+                {syncing ? "Syncing..." : "Sync Brevo"}
+              </button>
+            )}
+            <button
+              type="button"
+              className="ec-modal__close"
+              onClick={onClose}
+              aria-label="Close report"
+            >
+              <X size={16} />
+            </button>
+          </div>
         </div>
 
         <div className="ec-drawer__body">
           <div className="ec-summary-chip">
             <small>Subject</small>
             <strong>{record.subject}</strong>
+            {record.lastSyncedAt && (
+              <small style={{ display: "block", marginTop: "0.25rem", color: "#64748b" }}>
+                Last synced with Brevo: {new Date(record.lastSyncedAt).toLocaleString()}
+              </small>
+            )}
           </div>
 
-          <div className="ec-drawer__kpis">
+          <div className="ec-drawer__kpis" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(92px, 1fr))" }}>
             <article>
               <span>Total</span>
               <strong>{record.total}</strong>
             </article>
             <article className="is-green">
-              <span>Sent</span>
-              <strong>{record.sent}</strong>
+              <span>Delivered</span>
+              <strong>{record.delivered}</strong>
+            </article>
+            <article>
+              <span>Opened</span>
+              <strong>{record.opened}</strong>
+            </article>
+            <article>
+              <span>Clicked</span>
+              <strong>{record.clicked}</strong>
             </article>
             <article className="is-red">
-              <span>Failed</span>
+              <span>Bounced / Failed</span>
               <strong>{record.failed}</strong>
             </article>
             <article>
-              <span>Status</span>
-              <strong>{record.status}</strong>
+              <span>Skipped</span>
+              <strong>{record.skipped}</strong>
             </article>
           </div>
 
@@ -458,7 +499,7 @@ export function HistoryDetailModal({
                     <th>Recipient</th>
                     <th>Business</th>
                     <th>Status</th>
-                    <th>Delivery Note</th>
+                    <th>Brevo Event / Note</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -480,10 +521,17 @@ export function HistoryDetailModal({
                           <span
                             className={`ec-status-pill ec-status-pill--${rec.status.toLowerCase()}`}
                           >
-                            {rec.status}
+                            {formatRecipientBadge(rec)}
                           </span>
                         </td>
-                        <td>{rec.detail}</td>
+                        <td>
+                          <span>{rec.detail}</span>
+                          {rec.lastEventAt && (
+                            <small style={{ display: "block", color: "#64748b" }}>
+                              {new Date(rec.lastEventAt).toLocaleString()}
+                            </small>
+                          )}
+                        </td>
                       </tr>
                     ))
                   )}

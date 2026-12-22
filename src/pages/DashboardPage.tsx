@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   FileCode2,
   MailPlus,
+  RefreshCw,
   Send,
   UserPlus,
   Users,
@@ -17,6 +18,8 @@ import {
   getGroups,
   getLeads,
   getTemplates,
+  syncAllCampaignStatuses,
+  syncCampaignStatus,
   type CampaignHistoryRecord,
   type CampaignLeadRecipient,
   type ContactGroup,
@@ -498,8 +501,11 @@ export default function DashboardPage() {
   const [history, setHistory] = useState<CampaignHistoryRecord[]>([]);
   const [visits, setVisits] = useState<OfflineVisit[]>([]);
   const [loading, setLoading] = useState(true);
+  const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [activeRecord, setActiveRecord] = useState<CampaignHistoryRecord | null>(null);
+  const [syncingAll, setSyncingAll] = useState(false);
+  const [syncingId, setSyncingId] = useState<string | null>(null);
   const [timeRange, setTimeRange] = useState<TimeRange>("7d");
   const [donutMode, setDonutMode] = useState<DonutMode>("delivery");
   const [quickTab, setQuickTab] = useState<QuickTab>("templates");
@@ -538,10 +544,19 @@ export default function DashboardPage() {
   const metrics = useMemo(() => {
     const totalRecipients = history.reduce((sum, item) => sum + item.total, 0);
     const totalSent = history.reduce((sum, item) => sum + item.sent, 0);
+    const totalDelivered = history.reduce((sum, item) => sum + (item.delivered || 0), 0);
+    const totalOpened = history.reduce((sum, item) => sum + (item.opened || 0), 0);
+    const totalClicked = history.reduce((sum, item) => sum + (item.clicked || 0), 0);
     const totalFailed = history.reduce((sum, item) => sum + item.failed, 0);
-    const totalQueued = Math.max(0, totalRecipients - totalSent - totalFailed);
+    const totalBounced = history.reduce((sum, item) => sum + (item.bounced || 0), 0);
+    const totalSkipped = history.reduce((sum, item) => sum + (item.skipped || 0), 0);
+    const awaitingDelivery = Math.max(0, totalSent - totalDelivered);
+    const totalQueued = Math.max(0, totalRecipients - totalSent - totalFailed - totalSkipped);
+    const effectiveDelivered = totalDelivered;
     const deliveryRate =
-      totalRecipients > 0 ? Math.round((totalSent / totalRecipients) * 100) : 0;
+      totalRecipients - totalSkipped > 0
+        ? Math.round((effectiveDelivered / (totalRecipients - totalSkipped)) * 100)
+        : 0;
     const activeSending = history.filter((item) => item.status === "Sending");
     const unsubscribed = leads.filter((l) => l.unsubscribed).length;
     const subscribed = leads.length - unsubscribed;
@@ -549,7 +564,13 @@ export default function DashboardPage() {
     return {
       totalRecipients,
       totalSent,
+      totalDelivered,
+      totalOpened,
+      totalClicked,
       totalFailed,
+      totalBounced,
+      totalSkipped,
+      awaitingDelivery,
       totalQueued,
       deliveryRate,
       activeSending,
@@ -685,11 +706,46 @@ export default function DashboardPage() {
       ];
     }
     return [
-      { label: "Delivered", value: metrics.totalSent, color: "#0d8a78" },
-      { label: "Failed", value: metrics.totalFailed, color: "#ef4444" },
-      { label: "Queued", value: metrics.totalQueued, color: "#38bdf8" },
+      { label: "Clicked", value: metrics.totalClicked, color: "#4338ca" },
+      { label: "Opened", value: Math.max(0, metrics.totalOpened - metrics.totalClicked), color: "#0d8a78" },
+      { label: "Delivered", value: Math.max(0, metrics.totalDelivered - metrics.totalOpened), color: "#10b981" },
+      { label: "Sent / Pending", value: metrics.awaitingDelivery + metrics.totalQueued, color: "#94a3b8" },
+      { label: "Bounced / Failed", value: metrics.totalFailed, color: "#ef4444" },
     ];
   }, [donutMode, metrics]);
+
+  const handleSyncAll = async () => {
+    setSyncingAll(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const result = await syncAllCampaignStatuses();
+      setHistory(result.records);
+      setNotice(result.message);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to sync statuses from Brevo.");
+    } finally {
+      setSyncingAll(false);
+    }
+  };
+
+  const handleSyncRecord = async (id: string) => {
+    setSyncingId(id);
+    setError(null);
+    setNotice(null);
+    try {
+      const result = await syncCampaignStatus(id);
+      setActiveRecord((cur) => (cur?.id === result.record.id ? result.record : cur));
+      setHistory((prev) =>
+        prev.map((item) => (item.id === result.record.id ? result.record : item))
+      );
+      setNotice(result.message);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to sync status from Brevo.");
+    } finally {
+      setSyncingId(null);
+    }
+  };
 
   const handleOpenRecord = async (record: CampaignHistoryRecord) => {
     setActiveRecord(record);
@@ -730,6 +786,15 @@ export default function DashboardPage() {
         </div>
 
         <div className="dash-header__actions">
+          <button
+            type="button"
+            className="dash-action-btn dash-action-btn--ghost"
+            onClick={() => void handleSyncAll()}
+            disabled={syncingAll || loading}
+          >
+            <RefreshCw size={14} />
+            <span>{syncingAll ? "Syncing..." : "Sync Brevo"}</span>
+          </button>
           <Link to="/contacts" className="dash-action-btn dash-action-btn--ghost">
             <UserPlus size={14} />
             <span>Add Contact</span>
@@ -748,6 +813,15 @@ export default function DashboardPage() {
           </Link>
         </div>
       </header>
+
+      {notice && (
+        <div className="ec-banner ec-banner--success" role="status">
+          <span>{notice}</span>
+          <button type="button" onClick={() => setNotice(null)} aria-label="Dismiss">
+            ✕
+          </button>
+        </div>
+      )}
 
       {error && (
         <div className="ec-banner ec-banner--error" role="alert">
@@ -796,7 +870,7 @@ export default function DashboardPage() {
           <span className="dash-kpi__label">Campaigns Sent</span>
           <strong className="dash-kpi__value">{loading ? "—" : history.length}</strong>
           <span className="dash-kpi__foot">
-            {metrics.totalSent} emails delivered overall
+            {metrics.totalDelivered} delivered · {metrics.totalOpened} opened · {metrics.totalClicked} clicked
           </span>
         </Link>
 
@@ -829,8 +903,8 @@ export default function DashboardPage() {
           </div>
           <span className="dash-kpi__foot">
             {metrics.totalFailed > 0
-              ? `${metrics.totalFailed} failed deliveries`
-              : "Zero failed deliveries"}
+              ? `${metrics.totalBounced} bounced · ${metrics.totalFailed} failed total`
+              : `${metrics.awaitingDelivery} awaiting Brevo delivery event`}
           </span>
         </Link>
 
@@ -1129,7 +1203,8 @@ export default function DashboardPage() {
                   <tr>
                     <th>Campaign</th>
                     <th>Status</th>
-                    <th>Recipients</th>
+                    <th>Delivered</th>
+                    <th>Opened / Clicked</th>
                     <th>Delivery Rate</th>
                     <th>Sent On</th>
                     <th style={{ textAlign: "right" }}>Action</th>
@@ -1137,8 +1212,12 @@ export default function DashboardPage() {
                 </thead>
                 <tbody>
                   {history.slice(0, 5).map((item) => {
+                    const effectiveTotal = Math.max(0, item.total - (item.skipped || 0));
+                    const deliveredCount = item.delivered || 0;
                     const pct =
-                      item.total > 0 ? Math.round((item.sent / item.total) * 100) : 0;
+                      effectiveTotal > 0
+                        ? Math.round((deliveredCount / effectiveTotal) * 100)
+                        : 0;
                     return (
                       <tr key={item.id}>
                         <td>
@@ -1161,12 +1240,17 @@ export default function DashboardPage() {
                           </span>
                         </td>
                         <td style={{ whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>
-                          <strong style={{ color: "#0f172a" }}>{item.sent}</strong> / {item.total}
+                          <strong style={{ color: "#047857" }}>{deliveredCount}</strong> / {item.total}
                           {item.failed > 0 && (
                             <span style={{ color: "#dc2626", fontSize: "0.72rem", marginLeft: "0.35rem" }}>
-                              ({item.failed} failed)
+                              ({item.failed} bounced/failed)
                             </span>
                           )}
+                        </td>
+                        <td style={{ whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums", fontSize: "0.78rem" }}>
+                          <span style={{ color: "#0f766e", fontWeight: 600 }}>{item.opened || 0}</span>
+                          <span style={{ color: "#94a3b8" }}> / </span>
+                          <span style={{ color: "#4338ca", fontWeight: 600 }}>{item.clicked || 0}</span>
                         </td>
                         <td>
                           <div className="dash-table-progress">
@@ -1377,6 +1461,8 @@ export default function DashboardPage() {
       {activeRecord && (
         <HistoryDetailModal
           record={activeRecord}
+          syncing={syncingId === activeRecord.id}
+          onSync={() => void handleSyncRecord(activeRecord.id)}
           onClose={() => setActiveRecord(null)}
         />
       )}

@@ -13,6 +13,8 @@ import {
   saveTemplate,
   sendCampaign,
   sendTestEmail,
+  syncAllCampaignStatuses,
+  syncCampaignStatus,
   type CampaignHistoryRecord,
   type CampaignLeadRecipient,
   type ContactGroup,
@@ -96,6 +98,8 @@ export default function CampaignsPage() {
   const [launchingCampaign, setLaunchingCampaign] = useState(false);
   const [previewingTemplate, setPreviewingTemplate] = useState<EmailTemplate | null>(null);
   const [activeHistoryRecord, setActiveHistoryRecord] = useState<CampaignHistoryRecord | null>(null);
+  const [syncingHistoryAll, setSyncingHistoryAll] = useState(false);
+  const [syncingHistoryId, setSyncingHistoryId] = useState<string | null>(null);
   const [deletingTemplateId, setDeletingTemplateId] = useState<string | null>(null);
 
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -439,6 +443,39 @@ export default function CampaignsPage() {
       setActiveHistoryRecord((current) => (current?.id === detailed.id ? detailed : current));
     } catch {
       // Keep summary record already displayed
+    }
+  };
+
+  const handleSyncAllHistory = async () => {
+    setSyncingHistoryAll(true);
+    setErrorBanner(null);
+    try {
+      const result = await syncAllCampaignStatuses();
+      setHistory(result.records);
+      showToast(result.message);
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : "Unable to sync statuses from Brevo.");
+    } finally {
+      setSyncingHistoryAll(false);
+    }
+  };
+
+  const handleSyncHistoryRecord = async (id: string) => {
+    setSyncingHistoryId(id);
+    setErrorBanner(null);
+    try {
+      const result = await syncCampaignStatus(id);
+      setActiveHistoryRecord((current) =>
+        current?.id === result.record.id ? result.record : current
+      );
+      setHistory((prev) =>
+        prev.map((item) => (item.id === result.record.id ? result.record : item))
+      );
+      showToast(result.message);
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : "Unable to sync campaign status from Brevo.");
+    } finally {
+      setSyncingHistoryId(null);
     }
   };
 
@@ -1317,9 +1354,19 @@ export default function CampaignsPage() {
                 <span className="ec-step-kicker">Dispatch Logs</span>
                 <h2 id="ec-history-heading">Campaign History</h2>
               </div>
-              <span className="ec-muted-note">
-                Click any campaign row to inspect recipient-level status
-              </span>
+              <div className="ec-inline-actions">
+                <button
+                  type="button"
+                  className="ec-btn ec-btn--ghost ec-btn--sm"
+                  onClick={() => void handleSyncAllHistory()}
+                  disabled={syncingHistoryAll}
+                >
+                  {syncingHistoryAll ? "Syncing Brevo..." : "Sync Brevo Status"}
+                </button>
+                <span className="ec-muted-note">
+                  Click any row to inspect real Brevo statuses
+                </span>
+              </div>
             </div>
 
             <div className="ec-table-scroll ec-table-scroll--tall">
@@ -1329,8 +1376,10 @@ export default function CampaignsPage() {
                     <th>Campaign Title</th>
                     <th>Subject</th>
                     <th>Total</th>
-                    <th>Sent</th>
-                    <th>Failed</th>
+                    <th>Delivered</th>
+                    <th>Opened</th>
+                    <th>Clicked</th>
+                    <th>Bounced / Failed</th>
                     <th>Status</th>
                     <th>Date</th>
                   </tr>
@@ -1338,7 +1387,7 @@ export default function CampaignsPage() {
                 <tbody>
                   {history.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="ec-empty-cell">
+                      <td colSpan={9} className="ec-empty-cell">
                         No campaigns dispatched yet. Compose and launch your first campaign in Step 1–3.
                       </td>
                     </tr>
@@ -1351,7 +1400,9 @@ export default function CampaignsPage() {
                         </td>
                         <td className="ec-subject-cell">{item.subject}</td>
                         <td>{item.total}</td>
-                        <td className="is-num-green">{item.sent}</td>
+                        <td className="is-num-green">{item.delivered}</td>
+                        <td>{item.opened}</td>
+                        <td>{item.clicked}</td>
                         <td className={item.failed > 0 ? "is-num-red" : ""}>{item.failed}</td>
                         <td>
                           <span
@@ -1415,6 +1466,8 @@ export default function CampaignsPage() {
       {activeHistoryRecord && (
         <HistoryDetailModal
           record={activeHistoryRecord}
+          syncing={syncingHistoryId === activeHistoryRecord.id}
+          onSync={() => void handleSyncHistoryRecord(activeHistoryRecord.id)}
           onClose={() => setActiveHistoryRecord(null)}
         />
       )}

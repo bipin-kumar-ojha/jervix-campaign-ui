@@ -94,12 +94,33 @@ export interface SendCampaignPayload {
   }>;
 }
 
+export type CampaignRecipientStatus =
+  | "Queued"
+  | "Skipped"
+  | "Sent"
+  | "Deferred"
+  | "Delivered"
+  | "Opened"
+  | "Clicked"
+  | "Bounced"
+  | "Blocked"
+  | "Failed"
+  | "Spam"
+  | "Unsubscribed";
+
 export interface CampaignRecipientLog {
   name: string;
   email: string;
   businessName: string;
-  status: "Sent" | "Failed" | "Queued";
+  status: CampaignRecipientStatus;
   detail: string;
+  messageId?: string;
+  brevoEvent?: string;
+  lastEventAt?: string;
+  deliveredAt?: string;
+  openedAt?: string;
+  clickedAt?: string;
+  bouncedAt?: string;
 }
 
 export interface CampaignHistoryRecord {
@@ -111,6 +132,16 @@ export interface CampaignHistoryRecord {
   total: number;
   sent: number;
   failed: number;
+  skipped: number;
+  delivered: number;
+  opened: number;
+  clicked: number;
+  bounced: number;
+  blocked: number;
+  deferred: number;
+  spam: number;
+  unsubscribed: number;
+  lastSyncedAt?: string;
   status: CampaignStatus;
   date: string;
   recipients: CampaignRecipientLog[];
@@ -705,15 +736,31 @@ function normalizeTemplate(raw: unknown, idx: number): EmailTemplate | null {
   };
 }
 
+const VALID_RECIPIENT_STATUSES = new Set<CampaignRecipientStatus>([
+  "Queued",
+  "Skipped",
+  "Sent",
+  "Deferred",
+  "Delivered",
+  "Opened",
+  "Clicked",
+  "Bounced",
+  "Blocked",
+  "Failed",
+  "Spam",
+  "Unsubscribed",
+]);
+
 function normalizeRecipientLog(raw: unknown): CampaignRecipientLog | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const obj = raw as Record<string, unknown>;
   const email = pickString(obj, ["email"]);
   if (!email) return null;
 
-  const rawStatus = pickString(obj, ["status"], "Sent");
-  const status: CampaignRecipientLog["status"] =
-    rawStatus === "Failed" || rawStatus === "Queued" ? rawStatus : "Sent";
+  const rawStatus = pickString(obj, ["status"], "Sent") as CampaignRecipientStatus;
+  const status: CampaignRecipientStatus = VALID_RECIPIENT_STATUSES.has(rawStatus)
+    ? rawStatus
+    : "Sent";
 
   return {
     name: pickString(obj, ["name"], "Recipient"),
@@ -723,8 +770,15 @@ function normalizeRecipientLog(raw: unknown): CampaignRecipientLog | null {
     detail: pickString(
       obj,
       ["detail", "error", "message"],
-      status === "Sent" ? "Delivered" : status
+      status === "Sent" ? "Accepted by relay" : status
     ),
+    messageId: pickString(obj, ["messageId"], "") || undefined,
+    brevoEvent: pickString(obj, ["brevoEvent"], "") || undefined,
+    lastEventAt: pickString(obj, ["lastEventAt"], "") || undefined,
+    deliveredAt: pickString(obj, ["deliveredAt"], "") || undefined,
+    openedAt: pickString(obj, ["openedAt"], "") || undefined,
+    clickedAt: pickString(obj, ["clickedAt"], "") || undefined,
+    bouncedAt: pickString(obj, ["bouncedAt"], "") || undefined,
   };
 }
 
@@ -753,6 +807,16 @@ function normalizeHistoryRecord(raw: unknown, idx: number): CampaignHistoryRecor
     total: Number(obj.total ?? recipients.length ?? 0),
     sent: Number(obj.sent ?? 0),
     failed: Number(obj.failed ?? 0),
+    skipped: Number(obj.skipped ?? 0),
+    delivered: Number(obj.delivered ?? 0),
+    opened: Number(obj.opened ?? 0),
+    clicked: Number(obj.clicked ?? 0),
+    bounced: Number(obj.bounced ?? 0),
+    blocked: Number(obj.blocked ?? 0),
+    deferred: Number(obj.deferred ?? 0),
+    spam: Number(obj.spam ?? 0),
+    unsubscribed: Number(obj.unsubscribed ?? 0),
+    lastSyncedAt: pickString(obj, ["lastSyncedAt"], "") || undefined,
     status,
     date: pickString(
       obj,
@@ -1365,6 +1429,15 @@ export async function sendCampaign(
       total: recipientLogs.length,
       sent: recipientLogs.length,
       failed: 0,
+      skipped: 0,
+      delivered: 0,
+      opened: 0,
+      clicked: 0,
+      bounced: 0,
+      blocked: 0,
+      deferred: 0,
+      spam: 0,
+      unsubscribed: 0,
       status: "Completed",
       date: new Date().toISOString(),
       recipients: recipientLogs,
@@ -1415,4 +1488,61 @@ export async function getCampaignHistoryById(id: string): Promise<CampaignHistor
     throw new Error("Campaign record not found.");
   }
   return normalized;
+}
+
+export async function syncCampaignStatus(id: string): Promise<{
+  record: CampaignHistoryRecord;
+  message: string;
+  updatedEventsCount: number;
+}> {
+  if (USE_MOCK) {
+    await waitMock(250);
+    const existing = await getCampaignHistoryById(id);
+    return {
+      record: existing,
+      message: "Mock mode active — live Brevo sync skipped.",
+      updatedEventsCount: 0,
+    };
+  }
+
+  const data = await requestWithPrefixFallback(`/history/${encodeURIComponent(id)}/sync`, {
+    method: "POST",
+  });
+  const normalized = normalizeHistoryRecord(extractObject(data), 0);
+  if (!normalized) {
+    throw new Error("Server returned an unexpected sync response.");
+  }
+  return {
+    record: normalized,
+    message: pickString(data, ["message"], "Status synced from Brevo."),
+    updatedEventsCount: Number(data.updatedEventsCount ?? 0),
+  };
+}
+
+export async function syncAllCampaignStatuses(): Promise<{
+  records: CampaignHistoryRecord[];
+  message: string;
+  totalUpdatedEvents: number;
+}> {
+  if (USE_MOCK) {
+    await waitMock(280);
+    const existing = await getCampaignHistory();
+    return {
+      records: existing,
+      message: "Mock mode active — live Brevo sync skipped.",
+      totalUpdatedEvents: 0,
+    };
+  }
+
+  const data = await requestWithPrefixFallback("/history/sync", {
+    method: "POST",
+  });
+  const list = extractArray(data, ["data", "history", "campaigns", "items"]);
+  return {
+    records: list
+      .map(normalizeHistoryRecord)
+      .filter((item): item is CampaignHistoryRecord => item !== null),
+    message: pickString(data, ["message"], "Statuses synced from Brevo."),
+    totalUpdatedEvents: Number(data.totalUpdatedEvents ?? 0),
+  };
 }
