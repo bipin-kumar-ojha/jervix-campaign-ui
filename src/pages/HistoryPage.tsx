@@ -3,9 +3,15 @@ import { Link } from "react-router-dom";
 import {
   Activity,
   AlertTriangle,
+  ArrowRight,
+  Ban,
   BarChart3,
+  Calendar,
   CheckCircle2,
+  Clock,
   Eye,
+  LayoutGrid,
+  List,
   MailOpen,
   MailPlus,
   MousePointerClick,
@@ -13,7 +19,10 @@ import {
   Search,
   Send,
   ShieldAlert,
+  SkipForward,
   TrendingUp,
+  Trophy,
+  UserX,
 } from "lucide-react";
 import {
   getCampaignHistory,
@@ -27,8 +36,9 @@ import { HistoryDetailModal } from "../components/Campaigns/CampaignModals";
 import { formatShortDate } from "../utils/csvParser";
 import "./HistoryPage.scss";
 
-type TimeRange = "7d" | "30d" | "all";
+type TimeRange = "all" | "7d" | "30d";
 type DonutView = "status" | "engagement";
+type AuditView = "list" | "grid";
 
 interface TrendPoint {
   key: string;
@@ -55,6 +65,14 @@ function toDayKey(iso: string): string {
   ).padStart(2, "0")}`;
 }
 
+function addDays(dayKey: string, delta: number): string {
+  const d = new Date(`${dayKey}T00:00:00`);
+  d.setDate(d.getDate() + delta);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
+    d.getDate()
+  ).padStart(2, "0")}`;
+}
+
 function formatDayLabel(dayKey: string): string {
   const d = new Date(`${dayKey}T00:00:00`);
   if (Number.isNaN(d.getTime())) return dayKey;
@@ -66,6 +84,39 @@ function safePct(part: number, whole: number): number {
   return Math.round((part / whole) * 100);
 }
 
+function getMonogram(title: string): string {
+  const words = title.trim().split(/\s+/).filter(Boolean);
+  if (words.length >= 2) {
+    return `${words[0][0]}${words[1][0]}`.toUpperCase();
+  }
+  return (words[0] || "CP").slice(0, 2).toUpperCase();
+}
+
+/** Smooth cubic bezier SVG path generator (prevents jagged zigzag lines) */
+function buildSmoothPath(pts: Array<{ x: number; y: number }>): string {
+  if (pts.length === 0) return "";
+  if (pts.length === 1) return `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
+  if (pts.length === 2) {
+    return `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)} L ${pts[1].x.toFixed(1)} ${pts[1].y.toFixed(1)}`;
+  }
+
+  let d = `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
+  for (let i = 0; i < pts.length - 1; i += 1) {
+    const p0 = pts[Math.max(0, i - 1)];
+    const p1 = pts[i];
+    const p2 = pts[i + 1];
+    const p3 = pts[Math.min(pts.length - 1, i + 2)];
+
+    const cp1x = p1.x + (p2.x - p0.x) / 6;
+    const cp1y = p1.y + (p2.y - p0.y) / 6;
+    const cp2x = p2.x - (p3.x - p1.x) / 6;
+    const cp2y = p2.y - (p3.y - p1.y) / 6;
+
+    d += ` C ${cp1x.toFixed(1)} ${cp1y.toFixed(1)}, ${cp2x.toFixed(1)} ${cp2y.toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
+  }
+  return d;
+}
+
 function MiniRing({ pct, color }: { pct: number; color: string }) {
   const r = 17;
   const circ = 2 * Math.PI * r;
@@ -73,7 +124,7 @@ function MiniRing({ pct, color }: { pct: number; color: string }) {
   const offset = circ - (clamped / 100) * circ;
   return (
     <svg className="hist-ring-mini" viewBox="0 0 44 44" aria-hidden="true">
-      <circle cx="22" cy="22" r={r} fill="none" stroke="#e2e8f0" strokeWidth="4.5" />
+      <circle cx="22" cy="22" r={r} fill="none" stroke="#e9eff5" strokeWidth="4.5" />
       <circle
         cx="22"
         cy="22"
@@ -99,56 +150,103 @@ function DeliveryTrendChart({
 }) {
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
-  const width = 680;
-  const height = 232;
-  const padL = 38;
-  const padR = 16;
-  const padT = 18;
-  const padB = 34;
+  const width = 720;
+  const height = 256;
+  const padL = 44;
+  const padR = 26;
+  const padT = 26;
+  const padB = 38;
   const innerW = width - padL - padR;
   const innerH = height - padT - padB;
 
   const maxVal = Math.max(
     4,
-    ...points.map((p) => Math.max(p.delivered + p.failed, p.sent))
+    ...points.map((p) => Math.max(p.delivered + p.failed, p.sent, p.opened))
   );
-  const niceMax = Math.ceil(maxVal / 4) * 4;
+  const stepUnit = maxVal <= 10 ? 2 : maxVal <= 40 ? 10 : Math.ceil(maxVal / 4 / 5) * 5;
+  const niceMax = Math.max(stepUnit * 4, Math.ceil(maxVal / stepUnit) * stepUnit);
   const yTicks = [0, 0.25, 0.5, 0.75, 1].map((t) => Math.round(niceMax * t));
 
-  const stepX = points.length > 1 ? innerW / (points.length - 1) : innerW / 2;
-  const barW = Math.max(7, Math.min(26, (innerW / Math.max(points.length, 1)) * 0.44));
+  const xPadEdge = points.length <= 2 ? innerW * 0.22 : points.length <= 5 ? innerW * 0.08 : 0;
+  const usableW = innerW - xPadEdge * 2;
+  const stepX = points.length > 1 ? usableW / (points.length - 1) : 0;
+  const barW = Math.max(12, Math.min(44, (innerW / Math.max(points.length, 1)) * 0.34));
 
   const coords = points.map((p, i) => {
-    const x = points.length > 1 ? padL + i * stepX : padL + innerW / 2;
+    const x = points.length > 1 ? padL + xPadEdge + i * stepX : padL + innerW / 2;
     const yDel = padT + innerH - (p.delivered / niceMax) * innerH;
     const yOpen = padT + innerH - (p.opened / niceMax) * innerH;
+    const yClick = padT + innerH - (p.clicked / niceMax) * innerH;
     const delH = (p.delivered / niceMax) * innerH;
     const failH = (p.failed / niceMax) * innerH;
-    return { x, yDel, yOpen, delH, failH, point: p };
+    const xPct = (x / width) * 100;
+    return { x, xPct, yDel, yOpen, yClick, delH, failH, point: p };
   });
 
-  const delLine = coords
-    .map((c, i) => `${i === 0 ? "M" : "L"} ${c.x.toFixed(1)} ${c.yDel.toFixed(1)}`)
-    .join(" ");
-  const openLine = coords
-    .map((c, i) => `${i === 0 ? "M" : "L"} ${c.x.toFixed(1)} ${c.yOpen.toFixed(1)}`)
-    .join(" ");
+  const delLine = buildSmoothPath(coords.map((c) => ({ x: c.x, y: c.yDel })));
+  const openLine = buildSmoothPath(coords.map((c) => ({ x: c.x, y: c.yOpen })));
+  const clickLine = buildSmoothPath(coords.map((c) => ({ x: c.x, y: c.yClick })));
+
+  const baseLineY = padT + innerH;
   const delArea =
-    coords.length > 0
-      ? `${delLine} L ${coords[coords.length - 1].x.toFixed(1)} ${(padT + innerH).toFixed(1)} L ${coords[0].x.toFixed(1)} ${(padT + innerH).toFixed(1)} Z`
+    coords.length > 1
+      ? `${delLine} L ${coords[coords.length - 1].x.toFixed(1)} ${baseLineY} L ${coords[0].x.toFixed(1)} ${baseLineY} Z`
+      : "";
+  const openArea =
+    coords.length > 1
+      ? `${openLine} L ${coords[coords.length - 1].x.toFixed(1)} ${baseLineY} L ${coords[0].x.toFixed(1)} ${baseLineY} Z`
       : "";
 
   const labelEvery = Math.max(1, Math.ceil(points.length / 8));
-  const activePoint = hoverIdx !== null ? coords[hoverIdx]?.point : null;
+  const showValueLabels = hasData && points.length <= 10;
+  const activeCoord = hoverIdx !== null ? coords[hoverIdx] : null;
+  const clampedLeftPct = activeCoord
+    ? Math.max(14, Math.min(86, activeCoord.xPct))
+    : 50;
 
   return (
     <div className="hist-chart-box" onMouseLeave={() => setHoverIdx(null)}>
-      {activePoint && (
-        <div className="hist-tooltip">
-          <strong>{activePoint.label}</strong>
-          <span>Delivered: {activePoint.delivered} · Sent: {activePoint.sent}</span>
-          <span>Opened: {activePoint.opened} · Clicked: {activePoint.clicked}</span>
-          <span>Bounced/Failed: {activePoint.failed} ({activePoint.campaigns} camp.)</span>
+      {activeCoord && (
+        <div className="hist-tooltip" style={{ left: `${clampedLeftPct}%` }}>
+          <div className="hist-tooltip__title">
+            <span>{activeCoord.point.label}</span>
+            <span style={{ color: "#94a3b8", fontWeight: 500 }}>
+              {activeCoord.point.campaigns} camp.
+            </span>
+          </div>
+          <div className="hist-tooltip__row">
+            <span>
+              <i className="hist-legend__dot" style={{ background: "#10b981", display: "inline-block" }} />
+              Delivered
+            </span>
+            <b>{activeCoord.point.delivered}</b>
+          </div>
+          <div className="hist-tooltip__row">
+            <span>
+              <i className="hist-legend__dot" style={{ background: "#38bdf8", display: "inline-block" }} />
+              Opened
+            </span>
+            <b>
+              {activeCoord.point.opened}{" "}
+              <small style={{ color: "#94a3b8", fontWeight: 500 }}>
+                ({safePct(activeCoord.point.opened, activeCoord.point.delivered)}%)
+              </small>
+            </b>
+          </div>
+          <div className="hist-tooltip__row">
+            <span>
+              <i className="hist-legend__dot" style={{ background: "#818cf8", display: "inline-block" }} />
+              Clicked
+            </span>
+            <b>{activeCoord.point.clicked}</b>
+          </div>
+          <div className="hist-tooltip__row">
+            <span>
+              <i className="hist-legend__dot" style={{ background: "#fb7185", display: "inline-block" }} />
+              Bounced / Failed
+            </span>
+            <b>{activeCoord.point.failed}</b>
+          </div>
         </div>
       )}
 
@@ -160,47 +258,80 @@ function DeliveryTrendChart({
         aria-label="Delivery and engagement trend chart"
       >
         <defs>
-          <linearGradient id="histTealGrad" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#10b981" stopOpacity="0.22" />
+          <linearGradient id="histDelArea" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#10b981" stopOpacity="0.24" />
             <stop offset="100%" stopColor="#10b981" stopOpacity="0.01" />
+          </linearGradient>
+          <linearGradient id="histOpenArea" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#0ea5e9" stopOpacity="0.16" />
+            <stop offset="100%" stopColor="#0ea5e9" stopOpacity="0.01" />
+          </linearGradient>
+          <linearGradient id="histBarGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#10b981" stopOpacity="0.3" />
+            <stop offset="100%" stopColor="#10b981" stopOpacity="0.06" />
           </linearGradient>
         </defs>
 
+        {/* Horizontal dashed grid lines */}
         {yTicks.map((val) => {
           const y = padT + innerH - (val / niceMax) * innerH;
           return (
             <g key={val}>
-              <line x1={padL} y1={y} x2={width - padR} y2={y} stroke="#eef2f6" strokeWidth="1" />
-              <text x={padL - 8} y={y + 4} textAnchor="end" fontSize="10.5" fill="#94a3b8">
+              <line
+                x1={padL}
+                y1={y}
+                x2={width - padR}
+                y2={y}
+                stroke={val === 0 ? "#cbd5e1" : "#eef2f6"}
+                strokeWidth="1"
+                strokeDasharray={val === 0 ? undefined : "4 4"}
+              />
+              <text x={padL - 10} y={y + 4} textAnchor="end" fontSize="11" fill="#94a3b8" fontWeight="500">
                 {val}
               </text>
             </g>
           );
         })}
 
-        {hasData && delArea && <path d={delArea} fill="url(#histTealGrad)" />}
+        {/* Hover vertical guide line */}
+        {activeCoord && (
+          <line
+            x1={activeCoord.x}
+            y1={padT - 4}
+            x2={activeCoord.x}
+            y2={baseLineY}
+            stroke="#cbd5e1"
+            strokeWidth="1.2"
+            strokeDasharray="3 3"
+          />
+        )}
 
+        {/* Soft area gradients */}
+        {hasData && delArea && <path d={delArea} fill="url(#histDelArea)" />}
+        {hasData && openArea && <path d={openArea} fill="url(#histOpenArea)" />}
+
+        {/* Rounded background volume bars */}
         {hasData &&
           coords.map((c, i) => (
-            <g key={c.point.key}>
+            <g key={`bar-${c.point.key}`}>
               {c.delH > 0 && (
                 <rect
                   x={c.x - barW / 2}
-                  y={padT + innerH - c.delH}
+                  y={baseLineY - c.delH}
                   width={barW}
-                  height={Math.max(2, c.delH)}
-                  rx="3"
-                  fill={hoverIdx === i ? "#047857" : "#10b981"}
-                  fillOpacity="0.28"
+                  height={Math.max(4, c.delH)}
+                  rx="6"
+                  fill={hoverIdx === i ? "#059669" : "url(#histBarGrad)"}
+                  fillOpacity={hoverIdx === i ? "0.24" : "1"}
                 />
               )}
               {c.failH > 0 && (
                 <rect
                   x={c.x - barW / 2}
-                  y={padT + innerH - c.delH - c.failH}
+                  y={baseLineY - c.delH - c.failH - 2}
                   width={barW}
-                  height={Math.max(2, c.failH)}
-                  rx="3"
+                  height={Math.max(4, c.failH)}
+                  rx="4"
                   fill="#ef4444"
                   fillOpacity="0.72"
                 />
@@ -208,77 +339,98 @@ function DeliveryTrendChart({
             </g>
           ))}
 
-        {hasData && delLine && (
-          <path
-            d={delLine}
-            fill="none"
-            stroke="#059669"
-            strokeWidth="2.4"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
+        {/* Smooth curves */}
+        {hasData && points.length > 1 && (
+          <>
+            <path d={delLine} fill="none" stroke="#059669" strokeWidth="2.8" strokeLinecap="round" />
+            <path d={openLine} fill="none" stroke="#0284c7" strokeWidth="2.2" strokeLinecap="round" />
+            {coords.some((c) => c.point.clicked > 0) && (
+              <path d={clickLine} fill="none" stroke="#4f46e5" strokeWidth="2" strokeLinecap="round" />
+            )}
+          </>
         )}
 
-        {hasData && openLine && (
-          <path
-            d={openLine}
-            fill="none"
-            stroke="#0284c7"
-            strokeWidth="2"
-            strokeDasharray="4 3"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        )}
-
-        {coords.map((c, i) => (
-          <g
-            key={`hit-${c.point.key}`}
-            onMouseEnter={() => setHoverIdx(i)}
-            style={{ cursor: hasData ? "pointer" : "default" }}
-          >
-            {hasData && (
-              <>
-                <circle
-                  cx={c.x}
-                  cy={c.yDel}
-                  r={hoverIdx === i ? 5 : 3.2}
-                  fill="#ffffff"
-                  stroke="#059669"
-                  strokeWidth="2.2"
-                />
-                {c.point.opened > 0 && (
+        {/* Data markers, direct numeric labels & interactive hover hitboxes */}
+        {coords.map((c, i) => {
+          const hitW = Math.max(barW * 1.4, stepX || 120);
+          return (
+            <g
+              key={`pt-${c.point.key}`}
+              onMouseEnter={() => setHoverIdx(i)}
+              style={{ cursor: hasData ? "pointer" : "default" }}
+            >
+              {hasData && (
+                <>
                   <circle
                     cx={c.x}
-                    cy={c.yOpen}
-                    r={hoverIdx === i ? 4.4 : 2.8}
+                    cy={c.yDel}
+                    r={hoverIdx === i ? 6 : 4.2}
                     fill="#ffffff"
-                    stroke="#0284c7"
-                    strokeWidth="2"
+                    stroke="#059669"
+                    strokeWidth="2.6"
                   />
-                )}
-              </>
-            )}
-            <rect
-              x={c.x - Math.max(barW, stepX / 2) * 0.6}
-              y={padT}
-              width={Math.max(barW * 1.2, stepX)}
-              height={innerH}
-              fill="transparent"
-            />
-            {(i % labelEvery === 0 || i === coords.length - 1) && (
-              <text x={c.x} y={height - 10} textAnchor="middle" fontSize="10.5" fill="#94a3b8">
-                {c.point.label}
-              </text>
-            )}
-          </g>
-        ))}
+                  {c.point.opened > 0 && (
+                    <circle
+                      cx={c.x}
+                      cy={c.yOpen}
+                      r={hoverIdx === i ? 5 : 3.5}
+                      fill="#ffffff"
+                      stroke="#0284c7"
+                      strokeWidth="2.2"
+                    />
+                  )}
+                  {c.point.clicked > 0 && (
+                    <circle
+                      cx={c.x}
+                      cy={c.yClick}
+                      r={hoverIdx === i ? 4.8 : 3.2}
+                      fill="#ffffff"
+                      stroke="#4f46e5"
+                      strokeWidth="2"
+                    />
+                  )}
+                  {showValueLabels && c.point.delivered > 0 && (
+                    <text
+                      x={c.x}
+                      y={Math.max(13, c.yDel - 11)}
+                      textAnchor="middle"
+                      fontSize="11"
+                      fontWeight="700"
+                      fill="#047857"
+                    >
+                      {c.point.delivered}
+                    </text>
+                  )}
+                </>
+              )}
+              <rect
+                x={c.x - hitW / 2}
+                y={padT - 8}
+                width={hitW}
+                height={innerH + 20}
+                fill="transparent"
+              />
+              {(i % labelEvery === 0 || i === coords.length - 1) && (
+                <text
+                  x={c.x}
+                  y={height - 12}
+                  textAnchor="middle"
+                  fontSize="11"
+                  fontWeight={hoverIdx === i ? "700" : "500"}
+                  fill={hoverIdx === i ? "#0f172a" : "#64748b"}
+                >
+                  {c.point.label}
+                </text>
+              )}
+            </g>
+          );
+        })}
       </svg>
 
       {!hasData && (
         <div className="hist-chart-empty">
-          <strong>No delivery data for this period</strong>
-          <span>Try switching to All time or click Sync Brevo Status to pull events.</span>
+          <strong>No delivery data yet</strong>
+          <span>Launch a campaign or click Sync Brevo Status to populate real analytics.</span>
         </div>
       )}
     </div>
@@ -295,34 +447,35 @@ function StatusDonutChart({
   centerLabel: string;
 }) {
   const total = segments.reduce((s, item) => s + item.value, 0);
-  const r = 62;
+  const r = 64;
   const circ = 2 * Math.PI * r;
   let offsetAcc = 0;
 
   return (
     <div className="hist-donut-wrap">
       <div className="hist-donut-box">
-        <svg viewBox="0 0 162 162" role="img" aria-label={centerLabel}>
-          <circle cx="81" cy="81" r={r} fill="none" stroke="#eef2f6" strokeWidth="18" />
+        <svg viewBox="0 0 170 170" role="img" aria-label={centerLabel}>
+          <circle cx="85" cy="85" r={r} fill="none" stroke="#eef2f6" strokeWidth="18" />
           {total > 0 &&
             segments.map((seg) => {
               if (seg.value <= 0) return null;
               const frac = seg.value / total;
-              const dash = frac * circ;
+              const dash = Math.max(2, frac * circ - 2);
               const offset = -offsetAcc * circ;
               offsetAcc += frac;
               return (
                 <circle
                   key={seg.label}
-                  cx="81"
-                  cy="81"
+                  cx="85"
+                  cy="85"
                   r={r}
                   fill="none"
                   stroke={seg.color}
                   strokeWidth="18"
+                  strokeLinecap="butt"
                   strokeDasharray={`${dash} ${circ - dash}`}
                   strokeDashoffset={offset}
-                  transform="rotate(-90 81 81)"
+                  transform="rotate(-90 85 85)"
                 />
               );
             })}
@@ -354,19 +507,48 @@ function StatusDonutChart({
   );
 }
 
+function StackedCampaignBar({ item }: { item: CampaignHistoryRecord }) {
+  const denom = Math.max(1, item.total);
+  const clicked = item.clicked || 0;
+  const openedOnly = Math.max(0, (item.opened || 0) - clicked);
+  const deliveredOnly = Math.max(0, (item.delivered || 0) - (item.opened || 0));
+  const failed = item.failed || 0;
+  const pending = Math.max(0, item.total - clicked - openedOnly - deliveredOnly - failed - (item.skipped || 0));
+
+  return (
+    <div className="hist-stack-bar" role="img" aria-label={`Delivery breakdown for ${item.campaignTitle}`}>
+      {clicked > 0 && (
+        <div className="hist-stack-seg" title={`Clicked: ${clicked}`} style={{ width: `${(clicked / denom) * 100}%`, background: "#4f46e5" }} />
+      )}
+      {openedOnly > 0 && (
+        <div className="hist-stack-seg" title={`Opened: ${openedOnly}`} style={{ width: `${(openedOnly / denom) * 100}%`, background: "#0284c7" }} />
+      )}
+      {deliveredOnly > 0 && (
+        <div className="hist-stack-seg" title={`Delivered: ${deliveredOnly}`} style={{ width: `${(deliveredOnly / denom) * 100}%`, background: "#10b981" }} />
+      )}
+      {pending > 0 && (
+        <div className="hist-stack-seg" title={`Awaiting event: ${pending}`} style={{ width: `${(pending / denom) * 100}%`, background: "#cbd5e1" }} />
+      )}
+      {failed > 0 && (
+        <div className="hist-stack-seg" title={`Bounced / Failed: ${failed}`} style={{ width: `${(failed / denom) * 100}%`, background: "#ef4444" }} />
+      )}
+    </div>
+  );
+}
+
 function HistorySkeleton() {
   return (
-    <div aria-busy="true" style={{ display: "grid", gap: "1.15rem" }}>
+    <div aria-busy="true" style={{ display: "grid", gap: "1.2rem" }}>
       <div className="hist-loader-banner" role="status">
         <span className="hist-spinner" aria-hidden="true" />
         <span>Loading campaign delivery statistics and Brevo event logs...</span>
       </div>
       <section className="hist-kpi-grid" aria-hidden="true">
         {Array.from({ length: 5 }).map((_, i) => (
-          <div className="hist-kpi" key={i}>
+          <div className="hist-kpi hist-kpi--slate" key={i}>
             <div className="hist-kpi__top">
-              <span className="hist-skel" style={{ height: 32, width: 32, borderRadius: 9 }} />
-              <span className="hist-skel" style={{ height: 18, width: 52, borderRadius: 999 }} />
+              <span className="hist-skel" style={{ height: 34, width: 34, borderRadius: 10 }} />
+              <span className="hist-skel" style={{ height: 18, width: 58, borderRadius: 999 }} />
             </div>
             <span className="hist-skel" style={{ height: 12, width: "58%" }} />
             <span className="hist-skel" style={{ height: 28, width: "42%", marginTop: "0.45rem" }} />
@@ -384,11 +566,11 @@ function HistorySkeleton() {
         </article>
         <article className="hist-panel">
           <div className="hist-donut-wrap">
-            <span className="hist-skel hist-skel--circle" style={{ height: 152, width: 152 }} />
-            <div style={{ display: "grid", gap: "0.65rem", flex: 1 }}>
-              <span className="hist-skel" style={{ height: 14, width: "86%" }} />
-              <span className="hist-skel" style={{ height: 14, width: "72%" }} />
-              <span className="hist-skel" style={{ height: 14, width: "80%" }} />
+            <span className="hist-skel hist-skel--circle" style={{ height: 162, width: 162 }} />
+            <div style={{ display: "grid", gap: "0.55rem", width: "100%" }}>
+              <span className="hist-skel" style={{ height: 28, width: "100%" }} />
+              <span className="hist-skel" style={{ height: 28, width: "100%" }} />
+              <span className="hist-skel" style={{ height: 28, width: "100%" }} />
             </div>
           </div>
         </article>
@@ -404,8 +586,9 @@ export default function HistoryPage() {
   const [syncingId, setSyncingId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<CampaignStatus | "All">("All");
-  const [timeRange, setTimeRange] = useState<TimeRange>("30d");
+  const [timeRange, setTimeRange] = useState<TimeRange>("all");
   const [donutView, setDonutView] = useState<DonutView>("status");
+  const [auditView, setAuditView] = useState<AuditView>("list");
   const [activeRecord, setActiveRecord] = useState<CampaignHistoryRecord | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -532,6 +715,7 @@ export default function HistoryPage() {
     };
   }, [history]);
 
+  /** Starts STRICTLY from the earliest date present in the API response (zero wasted empty days before data exists) */
   const trendData = useMemo(() => {
     const byDay = new Map<string, TrendPoint>();
     history.forEach((cmp) => {
@@ -555,39 +739,36 @@ export default function HistoryPage() {
       byDay.set(key, cur);
     });
 
-    if (timeRange === "all") {
-      const sorted = Array.from(byDay.values()).sort((a, b) => a.key.localeCompare(b.key));
+    const dataKeys = Array.from(byDay.keys()).sort();
+    if (dataKeys.length === 0) {
       return {
-        points:
-          sorted.length > 0
-            ? sorted
-            : [
-                {
-                  key: toDayKey(new Date().toISOString()),
-                  label: formatDayLabel(toDayKey(new Date().toISOString())),
-                  delivered: 0,
-                  opened: 0,
-                  clicked: 0,
-                  failed: 0,
-                  sent: 0,
-                  campaigns: 0,
-                },
-              ],
-        hasData: history.length > 0,
+        points: [] as TrendPoint[],
+        hasData: false,
+        rangeLabel: "No data yet",
       };
     }
 
-    const days = timeRange === "7d" ? 7 : 30;
-    const now = new Date();
+    const earliestKey = dataKeys[0];
+    const latestKey = dataKeys[dataKeys.length - 1];
+
+    // Clamp window start so we NEVER prepend empty dates earlier than the first real campaign
+    let startKey = earliestKey;
+    if (timeRange === "7d") {
+      const candidate = addDays(latestKey, -6);
+      startKey = candidate > earliestKey ? candidate : earliestKey;
+    } else if (timeRange === "30d") {
+      const candidate = addDays(latestKey, -29);
+      startKey = candidate > earliestKey ? candidate : earliestKey;
+    }
+
     const series: TrendPoint[] = [];
-    for (let i = days - 1; i >= 0; i -= 1) {
-      const d = new Date(now);
-      d.setDate(now.getDate() - i);
-      const key = toDayKey(d.toISOString());
+    let cursor = startKey;
+    let safety = 0;
+    while (cursor <= latestKey && safety < 180) {
       series.push(
-        byDay.get(key) || {
-          key,
-          label: formatDayLabel(key),
+        byDay.get(cursor) || {
+          key: cursor,
+          label: formatDayLabel(cursor),
           delivered: 0,
           opened: 0,
           clicked: 0,
@@ -596,11 +777,20 @@ export default function HistoryPage() {
           campaigns: 0,
         }
       );
+      cursor = addDays(cursor, 1);
+      safety += 1;
     }
-    const hasData = series.some(
-      (p) => p.sent > 0 || p.delivered > 0 || p.failed > 0 || p.campaigns > 0
-    );
-    return { points: series, hasData };
+
+    const rangeLabel =
+      startKey === latestKey
+        ? formatDayLabel(startKey)
+        : `${formatDayLabel(startKey)} – ${formatDayLabel(latestKey)}`;
+
+    return {
+      points: series,
+      hasData: series.length > 0,
+      rangeLabel,
+    };
   }, [history, timeRange]);
 
   const donutSegments = useMemo<DonutSeg[]>(() => {
@@ -624,7 +814,7 @@ export default function HistoryPage() {
       {
         label: "Opened",
         value: Math.max(0, stats.opened - stats.clicked),
-        color: "#0d8a78",
+        color: "#0284c7",
       },
       {
         label: "Delivered",
@@ -644,10 +834,68 @@ export default function HistoryPage() {
         const aRate = safePct(a.delivered || 0, Math.max(1, a.total - (a.skipped || 0)));
         const bRate = safePct(b.delivered || 0, Math.max(1, b.total - (b.skipped || 0)));
         if (bRate !== aRate) return bRate - aRate;
-        return (b.opened || 0) - (a.opened || 0);
+        const aOpen = safePct(a.opened || 0, Math.max(1, a.delivered || 0));
+        const bOpen = safePct(b.opened || 0, Math.max(1, b.delivered || 0));
+        if (bOpen !== aOpen) return bOpen - aOpen;
+        return (b.total || 0) - (a.total || 0);
       })
       .slice(0, 5);
   }, [history]);
+
+  const funnelStages = useMemo(() => {
+    return [
+      {
+        step: "01",
+        label: "Targeted",
+        value: stats.total,
+        pct: stats.total > 0 ? 100 : 0,
+        nextNote: `${stats.skipped} skipped before send`,
+        badgeBg: "#f1f5f9",
+        badgeColor: "#475569",
+        gradient: "linear-gradient(90deg, #64748b, #94a3b8)",
+      },
+      {
+        step: "02",
+        label: "Accepted by Brevo",
+        value: stats.sent,
+        pct: safePct(stats.sent, stats.total),
+        nextNote: `${safePct(stats.sent, stats.total)}% of total list`,
+        badgeBg: "#e0f2fe",
+        badgeColor: "#0369a1",
+        gradient: "linear-gradient(90deg, #0284c7, #38bdf8)",
+      },
+      {
+        step: "03",
+        label: "Delivered to Inbox",
+        value: stats.delivered,
+        pct: safePct(stats.delivered, stats.effectiveTotal),
+        nextNote: `${safePct(stats.delivered, stats.sent)}% of accepted`,
+        badgeBg: "#dcfce7",
+        badgeColor: "#166534",
+        gradient: "linear-gradient(90deg, #059669, #34d399)",
+      },
+      {
+        step: "04",
+        label: "Opened",
+        value: stats.opened,
+        pct: safePct(stats.opened, stats.delivered),
+        nextNote: `${safePct(stats.opened, stats.delivered)}% open rate`,
+        badgeBg: "#ccfbf1",
+        badgeColor: "#0f766e",
+        gradient: "linear-gradient(90deg, #0d8a78, #2dd4bf)",
+      },
+      {
+        step: "05",
+        label: "Clicked Link",
+        value: stats.clicked,
+        pct: safePct(stats.clicked, stats.delivered),
+        nextNote: `${safePct(stats.clicked, stats.opened)}% of openers`,
+        badgeBg: "#e0e7ff",
+        badgeColor: "#3730a3",
+        gradient: "linear-gradient(90deg, #4f46e5, #818cf8)",
+      },
+    ];
+  }, [stats]);
 
   const handleOpenDetail = async (record: CampaignHistoryRecord) => {
     setActiveRecord(record);
@@ -661,7 +909,7 @@ export default function HistoryPage() {
 
   return (
     <main className="hist-page">
-      {/* Executive Header Card with Bespoke Analytics Illustration */}
+      {/* Executive Header Banner */}
       <header className={`hist-hero${loading ? " is-loading" : ""}`}>
         <div className="hist-hero__copy">
           <div className="hist-hero__eyebrow">
@@ -669,14 +917,18 @@ export default function HistoryPage() {
             <span>Brevo Delivery Analytics</span>
             {stats.latestSync && (
               <span className="hist-hero__synced">
-                Synced {new Date(stats.latestSync).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                Synced{" "}
+                {new Date(stats.latestSync).toLocaleTimeString([], {
+                  hour: "2-digit",
+                  minute: "2-digit",
+                })}
               </span>
             )}
           </div>
           <h1>Delivery History &amp; Performance</h1>
           <p>
-            Real-time statistics across all dispatched campaigns — track actual deliveries,
-            first openings, clicks, bounces, blocks, and unsubscribes synced directly from Brevo.
+            Track real inbox deliveries, unique openings, link clicks, bounces, blocks,
+            and unsubscribes across every campaign — plotted strictly from your live send history.
           </p>
           <div className="hist-hero__actions">
             <button
@@ -709,6 +961,10 @@ export default function HistoryPage() {
             src="/assets/jervix-ai-blockchain-hero.jpg"
             alt="Email campaign delivery and engagement analytics visual"
           />
+          <span className="hist-hero__visual__badge">
+            <Calendar size={12} />
+            <span>{loading ? "Syncing..." : trendData.rangeLabel}</span>
+          </span>
         </div>
       </header>
 
@@ -734,9 +990,9 @@ export default function HistoryPage() {
         <HistorySkeleton />
       ) : (
         <div className="hist-fade-in">
-          {/* 5-Card Interactive KPI Strip */}
+          {/* 5-Card KPI Strip with Accent Bottom Bars & Ring Gauges */}
           <section className="hist-kpi-grid" aria-label="Delivery summary KPIs">
-            <article className="hist-kpi">
+            <article className="hist-kpi hist-kpi--slate">
               <div className="hist-kpi__top">
                 <span className="hist-kpi__icon hist-kpi__icon--slate">
                   <Send size={16} />
@@ -750,7 +1006,7 @@ export default function HistoryPage() {
               </span>
             </article>
 
-            <article className="hist-kpi">
+            <article className="hist-kpi hist-kpi--emerald">
               <div className="hist-kpi__top">
                 <span className="hist-kpi__icon hist-kpi__icon--emerald">
                   <CheckCircle2 size={16} />
@@ -773,7 +1029,7 @@ export default function HistoryPage() {
               </span>
             </article>
 
-            <article className="hist-kpi">
+            <article className="hist-kpi hist-kpi--teal">
               <div className="hist-kpi__top">
                 <span className="hist-kpi__icon hist-kpi__icon--teal">
                   <MailOpen size={16} />
@@ -792,7 +1048,7 @@ export default function HistoryPage() {
               <span className="hist-kpi__foot">Unique / first openings</span>
             </article>
 
-            <article className="hist-kpi">
+            <article className="hist-kpi hist-kpi--indigo">
               <div className="hist-kpi__top">
                 <span className="hist-kpi__icon hist-kpi__icon--indigo">
                   <MousePointerClick size={16} />
@@ -811,7 +1067,7 @@ export default function HistoryPage() {
               <span className="hist-kpi__foot">Link interactions tracked</span>
             </article>
 
-            <article className={`hist-kpi${stats.failed > 0 ? " hist-kpi--danger" : ""}`}>
+            <article className={`hist-kpi hist-kpi--rose${stats.failed > 0 ? " hist-kpi--danger" : ""}`}>
               <div className="hist-kpi__top">
                 <span className="hist-kpi__icon hist-kpi__icon--rose">
                   <AlertTriangle size={16} />
@@ -846,20 +1102,23 @@ export default function HistoryPage() {
                     <TrendingUp size={12} />
                     <span>Volume &amp; Engagement</span>
                   </span>
-                  <h2>Delivery &amp; open trend</h2>
+                  <div className="hist-panel__title-row">
+                    <h2>Delivery &amp; engagement trend</h2>
+                    <span className="hist-date-chip">{trendData.rangeLabel}</span>
+                  </div>
                   <p className="hist-panel__sub">
-                    Hover any day to view delivered, opened, clicked, and bounce counts
+                    Starts automatically from your first campaign date in the API response
                   </p>
                 </div>
                 <div className="hist-segmented" role="tablist" aria-label="Trend period">
-                  {(["7d", "30d", "all"] as const).map((r) => (
+                  {(["all", "7d", "30d"] as const).map((r) => (
                     <button
                       key={r}
                       type="button"
                       className={timeRange === r ? "is-active" : ""}
                       onClick={() => setTimeRange(r)}
                     >
-                      {r === "all" ? "All" : r.toUpperCase()}
+                      {r === "all" ? "All Data" : r.toUpperCase()}
                     </button>
                   ))}
                 </div>
@@ -868,17 +1127,26 @@ export default function HistoryPage() {
               <DeliveryTrendChart points={trendData.points} hasData={trendData.hasData} />
 
               <div className="hist-legend">
-                <span className="hist-legend__item">
-                  <span className="hist-legend__dot" style={{ background: "#059669" }} />
-                  <span>Delivered</span>
-                </span>
-                <span className="hist-legend__item">
-                  <span className="hist-legend__dot" style={{ background: "#0284c7" }} />
-                  <span>Opened (dashed)</span>
-                </span>
-                <span className="hist-legend__item">
-                  <span className="hist-legend__dot" style={{ background: "#ef4444" }} />
-                  <span>Bounced / Failed</span>
+                <div className="hist-legend__group">
+                  <span className="hist-legend__item">
+                    <span className="hist-legend__line" style={{ background: "#059669" }} />
+                    <span>Delivered</span>
+                  </span>
+                  <span className="hist-legend__item">
+                    <span className="hist-legend__line" style={{ background: "#0284c7" }} />
+                    <span>Opened</span>
+                  </span>
+                  <span className="hist-legend__item">
+                    <span className="hist-legend__line" style={{ background: "#4f46e5" }} />
+                    <span>Clicked</span>
+                  </span>
+                  <span className="hist-legend__item">
+                    <span className="hist-legend__dot" style={{ background: "#ef4444" }} />
+                    <span>Bounced / Failed</span>
+                  </span>
+                </div>
+                <span style={{ fontSize: "0.72rem", color: "#94a3b8" }}>
+                  Hover any point for daily breakdown
                 </span>
               </div>
             </article>
@@ -888,11 +1156,13 @@ export default function HistoryPage() {
                 <div>
                   <span className="hist-panel__kicker">
                     <BarChart3 size={12} />
-                    <span>Breakdown</span>
+                    <span>Distribution</span>
                   </span>
-                  <h2>
-                    {donutView === "status" ? "Recipient statuses" : "Engagement share"}
-                  </h2>
+                  <div className="hist-panel__title-row">
+                    <h2>
+                      {donutView === "status" ? "Recipient statuses" : "Engagement share"}
+                    </h2>
+                  </div>
                 </div>
                 <div className="hist-segmented" role="tablist" aria-label="Donut mode">
                   <button
@@ -924,162 +1194,234 @@ export default function HistoryPage() {
             </article>
           </section>
 
-          {/* Funnel & Top Performing Campaigns */}
-          <section className="hist-mid-grid" aria-label="Funnel and top campaigns">
-            <article className="hist-panel">
-              <div className="hist-panel__head">
-                <div>
-                  <span className="hist-panel__kicker">Conversion Funnel</span>
-                  <h2>Recipient journey</h2>
+          {/* Premium Full-Width Stepped Conversion Funnel */}
+          <section className="hist-panel" aria-label="Conversion funnel">
+            <div className="hist-panel__head">
+              <div>
+                <span className="hist-panel__kicker">
+                  <Activity size={12} />
+                  <span>Conversion Funnel</span>
+                </span>
+                <div className="hist-panel__title-row">
+                  <h2>Recipient journey pipeline</h2>
+                  <span className="hist-date-chip">{stats.total} total contacts targeted</span>
                 </div>
-                <span className="hist-kpi__badge">Overall {stats.total}</span>
+                <p className="hist-panel__sub">
+                  End-to-end progression from initial send queue through inbox delivery, opens, and clicks
+                </p>
               </div>
+            </div>
 
-              <div className="hist-funnel-list">
-                {[
-                  {
-                    label: "Targeted",
-                    value: stats.total,
-                    pct: stats.total > 0 ? 100 : 0,
-                    color: "#64748b",
-                  },
-                  {
-                    label: "Accepted by Brevo",
-                    value: stats.sent,
-                    pct: safePct(stats.sent, stats.total),
-                    color: "#38bdf8",
-                  },
-                  {
-                    label: "Delivered to Inbox",
-                    value: stats.delivered,
-                    pct: safePct(stats.delivered, stats.effectiveTotal),
-                    color: "#10b981",
-                  },
-                  {
-                    label: "Opened",
-                    value: stats.opened,
-                    pct: safePct(stats.opened, stats.effectiveTotal),
-                    color: "#0284c7",
-                  },
-                  {
-                    label: "Clicked Link",
-                    value: stats.clicked,
-                    pct: safePct(stats.clicked, stats.effectiveTotal),
-                    color: "#4f46e5",
-                  },
-                ].map((stage) => (
-                  <div className="hist-funnel-row" key={stage.label}>
-                    <div className="hist-funnel-row__top">
-                      <span className="hist-funnel-row__label">{stage.label}</span>
-                      <span className="hist-funnel-row__val">
-                        <strong>{stage.value}</strong> ({stage.pct}%)
+            <div className="hist-funnel-stage-grid">
+              {funnelStages.map((stage) => (
+                <div className="hist-funnel-card" key={stage.step}>
+                  <div>
+                    <div className="hist-funnel-card__top">
+                      <span className="hist-funnel-card__step">STEP {stage.step}</span>
+                      <span
+                        className="hist-funnel-card__rate"
+                        style={{ background: stage.badgeBg, color: stage.badgeColor }}
+                      >
+                        {stage.pct}%
                       </span>
                     </div>
-                    <div className="hist-bar-track">
-                      <div
-                        className="hist-bar-fill"
-                        style={{
-                          width: `${stage.value > 0 ? Math.max(3, stage.pct) : 0}%`,
-                          background: stage.color,
-                        }}
-                      />
+                    <div className="hist-funnel-card__label">{stage.label}</div>
+                    <div className="hist-funnel-card__num">{stage.value}</div>
+                    <div className="hist-funnel-card__conv">
+                      <ArrowRight size={11} />
+                      <span>{stage.nextNote}</span>
                     </div>
                   </div>
-                ))}
-              </div>
+                  <div className="hist-funnel-card__bar-wrap">
+                    <div
+                      className="hist-funnel-card__bar-fill"
+                      style={{
+                        width: `${stage.value > 0 ? Math.max(4, stage.pct) : 0}%`,
+                        background: stage.gradient,
+                      }}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
 
-              <div className="hist-health-chips">
-                <span className="hist-health-chip hist-health-chip--danger">
-                  <ShieldAlert size={12} />
-                  <span>Bounced</span>
-                  <b>{stats.bounced}</b>
+            <div className="hist-health-grid">
+              <div className="hist-health-tile">
+                <span className="hist-health-tile__icon hist-health-tile__icon--danger">
+                  <ShieldAlert size={14} />
                 </span>
-                <span className="hist-health-chip hist-health-chip--danger">
-                  <span>Blocked</span>
-                  <b>{stats.blocked}</b>
-                </span>
-                <span className="hist-health-chip hist-health-chip--amber">
-                  <span>Deferred</span>
-                  <b>{stats.deferred}</b>
-                </span>
-                <span className="hist-health-chip hist-health-chip--danger">
-                  <span>Spam</span>
-                  <b>{stats.spam}</b>
-                </span>
-                <span className="hist-health-chip hist-health-chip--slate">
-                  <span>Unsubscribed</span>
-                  <b>{stats.unsubscribed}</b>
-                </span>
-                <span className="hist-health-chip hist-health-chip--slate">
-                  <span>Skipped</span>
-                  <b>{stats.skipped}</b>
-                </span>
-              </div>
-            </article>
-
-            <article className="hist-panel">
-              <div className="hist-panel__head">
                 <div>
-                  <span className="hist-panel__kicker">Campaign Comparison</span>
-                  <h2>Top delivery performance</h2>
+                  <span>Bounced</span>
+                  <strong>{stats.bounced}</strong>
                 </div>
-                <span className="hist-kpi__badge">Top {topCampaigns.length}</span>
               </div>
-
-              {topCampaigns.length === 0 ? (
-                <div className="hist-empty-state" style={{ padding: "1.6rem 1rem" }}>
-                  <p>Launch and sync a campaign to compare delivery rates here.</p>
+              <div className="hist-health-tile">
+                <span className="hist-health-tile__icon hist-health-tile__icon--danger">
+                  <Ban size={14} />
+                </span>
+                <div>
+                  <span>Blocked</span>
+                  <strong>{stats.blocked}</strong>
                 </div>
-              ) : (
-                <div className="hist-funnel-list">
-                  {topCampaigns.map((camp, idx) => {
-                    const eff = Math.max(1, camp.total - (camp.skipped || 0));
-                    const dRate = safePct(camp.delivered || 0, eff);
-                    const colors = ["#059669", "#0d8a78", "#0284c7", "#4f46e5", "#7c3aed"];
-                    return (
-                      <div className="hist-funnel-row" key={camp.id}>
-                        <div className="hist-funnel-row__top">
-                          <span
-                            className="hist-funnel-row__label"
-                            style={{
-                              maxWidth: "62%",
-                              overflow: "hidden",
-                              textOverflow: "ellipsis",
-                              whiteSpace: "nowrap",
-                            }}
-                            title={camp.campaignTitle}
-                          >
-                            {camp.campaignTitle}
-                          </span>
-                          <span className="hist-funnel-row__val">
-                            <strong>{dRate}%</strong> · {camp.opened || 0} open · {camp.clicked || 0} click
-                          </span>
-                        </div>
-                        <div className="hist-bar-track">
-                          <div
-                            className="hist-bar-fill"
-                            style={{
-                              width: `${(camp.delivered || 0) > 0 ? Math.max(4, dRate) : 0}%`,
-                              background: colors[idx % colors.length],
-                            }}
-                          />
-                        </div>
-                      </div>
-                    );
-                  })}
+              </div>
+              <div className="hist-health-tile">
+                <span className="hist-health-tile__icon hist-health-tile__icon--amber">
+                  <Clock size={14} />
+                </span>
+                <div>
+                  <span>Deferred</span>
+                  <strong>{stats.deferred}</strong>
                 </div>
-              )}
-            </article>
+              </div>
+              <div className="hist-health-tile">
+                <span className="hist-health-tile__icon hist-health-tile__icon--danger">
+                  <AlertTriangle size={14} />
+                </span>
+                <div>
+                  <span>Spam Reports</span>
+                  <strong>{stats.spam}</strong>
+                </div>
+              </div>
+              <div className="hist-health-tile">
+                <span className="hist-health-tile__icon hist-health-tile__icon--slate">
+                  <UserX size={14} />
+                </span>
+                <div>
+                  <span>Unsubscribed</span>
+                  <strong>{stats.unsubscribed}</strong>
+                </div>
+              </div>
+              <div className="hist-health-tile">
+                <span className="hist-health-tile__icon hist-health-tile__icon--slate">
+                  <SkipForward size={14} />
+                </span>
+                <div>
+                  <span>Skipped</span>
+                  <strong>{stats.skipped}</strong>
+                </div>
+              </div>
+            </div>
           </section>
 
-          {/* All Dispatched Campaigns Table */}
+          {/* Premium Campaign Comparison Leaderboard */}
+          <section className="hist-panel" aria-label="Campaign comparison">
+            <div className="hist-panel__head">
+              <div>
+                <span className="hist-panel__kicker">
+                  <Trophy size={12} />
+                  <span>Campaign Comparison</span>
+                </span>
+                <div className="hist-panel__title-row">
+                  <h2>Top delivery performance leaderboard</h2>
+                  <span className="hist-date-chip">Top {topCampaigns.length} campaigns</span>
+                </div>
+                <p className="hist-panel__sub">
+                  Ranked by real inbox delivery rate and engagement — click any campaign to open its Brevo report
+                </p>
+              </div>
+              <div className="hist-legend__group" style={{ fontSize: "0.71rem", color: "#64748b" }}>
+                <span className="hist-legend__item">
+                  <span className="hist-legend__dot" style={{ background: "#4f46e5" }} />
+                  Clicked
+                </span>
+                <span className="hist-legend__item">
+                  <span className="hist-legend__dot" style={{ background: "#0284c7" }} />
+                  Opened
+                </span>
+                <span className="hist-legend__item">
+                  <span className="hist-legend__dot" style={{ background: "#10b981" }} />
+                  Delivered
+                </span>
+                <span className="hist-legend__item">
+                  <span className="hist-legend__dot" style={{ background: "#ef4444" }} />
+                  Failed
+                </span>
+              </div>
+            </div>
+
+            {topCampaigns.length === 0 ? (
+              <div className="hist-empty-state" style={{ padding: "1.6rem 1rem" }}>
+                <p>Launch and sync a campaign to populate the comparison leaderboard.</p>
+              </div>
+            ) : (
+              <div className="hist-leader-list">
+                {topCampaigns.map((camp, idx) => {
+                  const eff = Math.max(1, camp.total - (camp.skipped || 0));
+                  const dRate = safePct(camp.delivered || 0, eff);
+                  const oRate = safePct(camp.opened || 0, camp.delivered || 0);
+                  const cRate = safePct(camp.clicked || 0, camp.delivered || 0);
+                  const rankClass =
+                    idx === 0
+                      ? "hist-rank hist-rank--1"
+                      : idx === 1
+                        ? "hist-rank hist-rank--2"
+                        : idx === 2
+                          ? "hist-rank hist-rank--3"
+                          : "hist-rank";
+
+                  return (
+                    <button
+                      type="button"
+                      key={camp.id}
+                      className="hist-leader-card"
+                      onClick={() => void handleOpenDetail(camp)}
+                    >
+                      <span className={rankClass}>#{idx + 1}</span>
+
+                      <div className="hist-leader-info">
+                        <strong title={camp.campaignTitle}>{camp.campaignTitle}</strong>
+                        <span title={camp.subject}>
+                          {camp.subject || camp.senderEmail} · {formatShortDate(camp.date)}
+                        </span>
+                      </div>
+
+                      <div className="hist-leader-bar-wrap">
+                        <div className="hist-leader-bar-caption">
+                          <span>
+                            <b>{camp.delivered || 0}</b> of {camp.total} delivered
+                          </span>
+                          <span>
+                            {camp.failed > 0 ? `${camp.failed} bounced/failed` : "Clean send"}
+                          </span>
+                        </div>
+                        <StackedCampaignBar item={camp} />
+                      </div>
+
+                      <div className="hist-rate-pills">
+                        <div className="hist-rate-pill hist-rate-pill--del">
+                          <small>Deliv</small>
+                          <strong>{dRate}%</strong>
+                        </div>
+                        <div className="hist-rate-pill hist-rate-pill--open">
+                          <small>Open</small>
+                          <strong>{oRate}%</strong>
+                        </div>
+                        <div className="hist-rate-pill hist-rate-pill--click">
+                          <small>CTR</small>
+                          <strong>{cRate}%</strong>
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
+          {/* Modern Audit Log — Rich Card-Rows & Cards Grid Toggle */}
           <section className="hist-panel" aria-label="All dispatched campaigns">
             <div className="hist-panel__head">
               <div>
-                <span className="hist-panel__kicker">Audit Log</span>
-                <h2>All dispatched campaigns</h2>
+                <span className="hist-panel__kicker">
+                  <Activity size={12} />
+                  <span>Audit Log</span>
+                </span>
+                <div className="hist-panel__title-row">
+                  <h2>All dispatched campaigns</h2>
+                  <span className="hist-date-chip">{filtered.length} shown</span>
+                </div>
                 <p className="hist-panel__sub">
-                  Click any campaign row to inspect recipient-level Brevo events
+                  Inspect recipient-level Brevo events, sync live statuses, or switch between list and card views
                 </p>
               </div>
 
@@ -1096,6 +1438,7 @@ export default function HistoryPage() {
                     </button>
                   ))}
                 </div>
+
                 <div className="hist-search-wrap">
                   <Search size={14} />
                   <input
@@ -1105,6 +1448,25 @@ export default function HistoryPage() {
                     onChange={(e) => setSearch(e.target.value)}
                     aria-label="Search campaign history"
                   />
+                </div>
+
+                <div className="hist-segmented" role="tablist" aria-label="Layout view">
+                  <button
+                    type="button"
+                    className={auditView === "list" ? "is-active" : ""}
+                    onClick={() => setAuditView("list")}
+                    title="List view"
+                  >
+                    <List size={13} />
+                  </button>
+                  <button
+                    type="button"
+                    className={auditView === "grid" ? "is-active" : ""}
+                    onClick={() => setAuditView("grid")}
+                    title="Cards view"
+                  >
+                    <LayoutGrid size={13} />
+                  </button>
                 </div>
               </div>
             </div>
@@ -1136,115 +1498,206 @@ export default function HistoryPage() {
                   </Link>
                 )}
               </div>
-            ) : (
-              <div className="hist-table-wrap">
-                <table className="hist-table">
-                  <thead>
-                    <tr>
-                      <th>Campaign</th>
-                      <th>Delivered</th>
-                      <th>Opened</th>
-                      <th>Clicked</th>
-                      <th>Bounced / Failed</th>
-                      <th>Status</th>
-                      <th>Date</th>
-                      <th style={{ textAlign: "right" }}>Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filtered.map((item) => {
-                      const eff = Math.max(0, item.total - (item.skipped || 0));
-                      const delPct = safePct(item.delivered || 0, eff);
-                      const openPct = safePct(item.opened || 0, item.delivered || 0);
-                      const isRowSyncing = syncingId === item.id;
+            ) : auditView === "list" ? (
+              <div className="hist-audit-list">
+                {filtered.map((item) => {
+                  const eff = Math.max(0, item.total - (item.skipped || 0));
+                  const delPct = safePct(item.delivered || 0, eff);
+                  const isRowSyncing = syncingId === item.id;
+                  const stateClass =
+                    item.status === "Sending"
+                      ? " is-sending"
+                      : item.status === "Draft"
+                        ? " is-draft"
+                        : item.failed > 0
+                          ? " has-fail"
+                          : "";
 
-                      return (
-                        <tr key={item.id} onClick={() => void handleOpenDetail(item)}>
-                          <td>
-                            <div className="hist-camp-cell">
-                              <strong title={item.campaignTitle}>{item.campaignTitle}</strong>
-                              <span title={item.subject}>{item.subject || item.senderEmail}</span>
-                            </div>
-                          </td>
-                          <td>
-                            <div className="hist-mini-bar-cell">
-                              <div className="hist-mini-bar-cell__top">
-                                <strong>{item.delivered || 0}/{item.total}</strong>
-                                <span>{delPct}%</span>
-                              </div>
-                              <div className="hist-bar-track">
-                                <div
-                                  className="hist-bar-fill"
-                                  style={{ width: `${delPct}%`, background: "#10b981" }}
-                                />
-                              </div>
-                            </div>
-                          </td>
-                          <td>
-                            <div className="hist-mini-bar-cell">
-                              <div className="hist-mini-bar-cell__top">
-                                <strong>{item.opened || 0}</strong>
-                                <span>{openPct}%</span>
-                              </div>
-                              <div className="hist-bar-track">
-                                <div
-                                  className="hist-bar-fill"
-                                  style={{ width: `${openPct}%`, background: "#0284c7" }}
-                                />
-                              </div>
-                            </div>
-                          </td>
-                          <td style={{ fontVariantNumeric: "tabular-nums", fontWeight: 600, color: "#4338ca" }}>
-                            {item.clicked || 0}
-                          </td>
-                          <td
-                            style={{
-                              fontVariantNumeric: "tabular-nums",
-                              fontWeight: item.failed > 0 ? 700 : 500,
-                              color: item.failed > 0 ? "#dc2626" : "#64748b",
-                            }}
+                  return (
+                    <article
+                      key={item.id}
+                      className={`hist-audit-row${stateClass}`}
+                      onClick={() => void handleOpenDetail(item)}
+                    >
+                      <span className="hist-audit-avatar" aria-hidden="true">
+                        {getMonogram(item.campaignTitle)}
+                      </span>
+
+                      <div className="hist-audit-main">
+                        <div className="hist-audit-main__title-row">
+                          <strong title={item.campaignTitle}>{item.campaignTitle}</strong>
+                          <span
+                            className={`ec-status-pill ec-status-pill--${item.status.toLowerCase()}`}
                           >
-                            {item.failed || 0}
-                          </td>
-                          <td>
+                            {item.status}
+                          </span>
+                        </div>
+                        <div className="hist-audit-main__subject" title={item.subject}>
+                          {item.subject || "(No subject)"}
+                        </div>
+                        <div className="hist-audit-main__meta">
+                          <span>{item.senderEmail}</span>
+                          <span>·</span>
+                          <span>{formatShortDate(item.date)}</span>
+                          {item.lastSyncedAt && (
+                            <>
+                              <span>·</span>
+                              <span style={{ color: "#0f766e", fontWeight: 600 }}>
+                                Synced
+                              </span>
+                            </>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="hist-audit-bar">
+                        <small>
+                          <span>Inbox delivery</span>
+                          <b>{delPct}%</b>
+                        </small>
+                        <StackedCampaignBar item={item} />
+                      </div>
+
+                      <div className="hist-audit-metrics">
+                        <div className="hist-metric-box hist-metric-box--green">
+                          <span>Deliv</span>
+                          <strong>{item.delivered || 0}</strong>
+                        </div>
+                        <div className="hist-metric-box hist-metric-box--blue">
+                          <span>Open</span>
+                          <strong>{item.opened || 0}</strong>
+                        </div>
+                        <div className="hist-metric-box hist-metric-box--indigo">
+                          <span>Click</span>
+                          <strong>{item.clicked || 0}</strong>
+                        </div>
+                        <div className={`hist-metric-box${item.failed > 0 ? " hist-metric-box--red" : ""}`}>
+                          <span>Fail</span>
+                          <strong>{item.failed || 0}</strong>
+                        </div>
+                      </div>
+
+                      <div
+                        className="hist-row-actions"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <button
+                          type="button"
+                          className="hist-icon-btn"
+                          title="Sync this campaign from Brevo"
+                          disabled={isRowSyncing}
+                          onClick={() => void handleSyncSingle(item.id)}
+                        >
+                          <RefreshCw
+                            size={14}
+                            className={isRowSyncing ? "hist-spin" : undefined}
+                          />
+                        </button>
+                        <button
+                          type="button"
+                          className="hist-report-btn"
+                          onClick={() => void handleOpenDetail(item)}
+                        >
+                          <Eye size={13} />
+                          <span>Inspect</span>
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="hist-audit-grid">
+                {filtered.map((item) => {
+                  const eff = Math.max(0, item.total - (item.skipped || 0));
+                  const delPct = safePct(item.delivered || 0, eff);
+                  const isRowSyncing = syncingId === item.id;
+
+                  return (
+                    <article
+                      key={item.id}
+                      className="hist-grid-card"
+                      onClick={() => void handleOpenDetail(item)}
+                    >
+                      <div className="hist-grid-card__head">
+                        <div className="hist-audit-main">
+                          <div className="hist-audit-main__title-row">
+                            <strong title={item.campaignTitle}>{item.campaignTitle}</strong>
+                          </div>
+                          <div className="hist-audit-main__subject" title={item.subject}>
+                            {item.subject || "(No subject)"}
+                          </div>
+                          <div className="hist-audit-main__meta">
                             <span
                               className={`ec-status-pill ec-status-pill--${item.status.toLowerCase()}`}
                             >
                               {item.status}
                             </span>
-                          </td>
-                          <td style={{ whiteSpace: "nowrap", color: "#64748b", fontSize: "0.78rem" }}>
-                            {formatShortDate(item.date)}
-                          </td>
-                          <td onClick={(e) => e.stopPropagation()}>
-                            <div className="hist-row-actions">
-                              <button
-                                type="button"
-                                className="hist-icon-btn"
-                                title="Sync this campaign from Brevo"
-                                disabled={isRowSyncing}
-                                onClick={() => void handleSyncSingle(item.id)}
-                              >
-                                <RefreshCw
-                                  size={13}
-                                  className={isRowSyncing ? "hist-spin" : undefined}
-                                />
-                              </button>
-                              <button
-                                type="button"
-                                className="hist-report-btn"
-                                onClick={() => void handleOpenDetail(item)}
-                              >
-                                <Eye size={13} />
-                                <span>Report</span>
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
+                            <span>{formatShortDate(item.date)}</span>
+                          </div>
+                        </div>
+                        <div style={{ textAlign: "center" }}>
+                          <MiniRing pct={delPct} color={delPct >= 80 ? "#10b981" : "#f59e0b"} />
+                          <div style={{ fontSize: "0.66rem", fontWeight: 700, color: "#475569" }}>
+                            {delPct}%
+                          </div>
+                        </div>
+                      </div>
+
+                      <StackedCampaignBar item={item} />
+
+                      <div className="hist-audit-metrics">
+                        <div className="hist-metric-box hist-metric-box--green">
+                          <span>Deliv</span>
+                          <strong>{item.delivered || 0}/{item.total}</strong>
+                        </div>
+                        <div className="hist-metric-box hist-metric-box--blue">
+                          <span>Open</span>
+                          <strong>{item.opened || 0}</strong>
+                        </div>
+                        <div className="hist-metric-box hist-metric-box--indigo">
+                          <span>Click</span>
+                          <strong>{item.clicked || 0}</strong>
+                        </div>
+                        <div className={`hist-metric-box${item.failed > 0 ? " hist-metric-box--red" : ""}`}>
+                          <span>Fail</span>
+                          <strong>{item.failed || 0}</strong>
+                        </div>
+                      </div>
+
+                      <div
+                        className="hist-grid-card__foot"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <span style={{ fontSize: "0.73rem", color: "#64748b" }}>
+                          {item.senderEmail}
+                        </span>
+                        <div className="hist-row-actions">
+                          <button
+                            type="button"
+                            className="hist-icon-btn"
+                            title="Sync from Brevo"
+                            disabled={isRowSyncing}
+                            onClick={() => void handleSyncSingle(item.id)}
+                          >
+                            <RefreshCw
+                              size={14}
+                              className={isRowSyncing ? "hist-spin" : undefined}
+                            />
+                          </button>
+                          <button
+                            type="button"
+                            className="hist-report-btn"
+                            onClick={() => void handleOpenDetail(item)}
+                          >
+                            <Eye size={13} />
+                            <span>Inspect</span>
+                          </button>
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
               </div>
             )}
           </section>
