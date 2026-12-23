@@ -490,6 +490,16 @@ function writeLocal<T>(key: string, value: T) {
 }
 
 const LOCAL_PREVIEW_ASSETS: Record<string, string> = {
+  "https://mail.jervix.com/assets/coach-icon-admission.png":
+    "/assets/coach-icon-admission.png",
+  "https://mail.jervix.com/assets/coach-icon-test.png":
+    "/assets/coach-icon-test.png",
+  "https://mail.jervix.com/assets/coach-icon-batch.png":
+    "/assets/coach-icon-batch.png",
+  "https://mail.jervix.com/assets/coach-icon-inbox.png":
+    "/assets/coach-icon-inbox.png",
+  "https://mail.jervix.com/assets/coach-divider.png":
+    "/assets/coach-divider.png",
   "https://mail.jervix.com/assets/jervix-legal-advisory-hero.jpg":
     "/assets/jervix-legal-advisory-hero.jpg",
   "https://mail.jervix.com/assets/legal-icon-scales.png":
