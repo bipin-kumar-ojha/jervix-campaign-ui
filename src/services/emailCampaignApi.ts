@@ -478,6 +478,28 @@ function writeLocal<T>(key: string, value: T) {
 }
 
 const LOCAL_PREVIEW_ASSETS: Record<string, string> = {
+  "https://mail.jervix.com/assets/jervix-legal-advisory-hero.jpg":
+    "/assets/jervix-legal-advisory-hero.jpg",
+  "https://mail.jervix.com/assets/legal-icon-scales.png":
+    "/assets/legal-icon-scales.png",
+  "https://mail.jervix.com/assets/legal-icon-scales-light.png":
+    "/assets/legal-icon-scales-light.png",
+  "https://mail.jervix.com/assets/legal-icon-gavel.png":
+    "/assets/legal-icon-gavel.png",
+  "https://mail.jervix.com/assets/legal-icon-pillar.png":
+    "/assets/legal-icon-pillar.png",
+  "https://mail.jervix.com/assets/legal-icon-ledger.png":
+    "/assets/legal-icon-ledger.png",
+  "https://mail.jervix.com/assets/legal-icon-shield.png":
+    "/assets/legal-icon-shield.png",
+  "https://mail.jervix.com/assets/legal-icon-crm.png":
+    "/assets/legal-icon-crm.png",
+  "https://mail.jervix.com/assets/legal-motif-left.png":
+    "/assets/legal-motif-left.png",
+  "https://mail.jervix.com/assets/legal-motif-right.png":
+    "/assets/legal-motif-right.png",
+  "https://mail.jervix.com/assets/legal-divider.png":
+    "/assets/legal-divider.png",
   "https://mail.jervix.com/assets/jervix-salon-global-hero.jpg":
     "/assets/jervix-salon-global-hero.jpg",
   "https://mail.jervix.com/assets/salon2-icon-moustache.png":
