@@ -10,6 +10,7 @@ import {
   LogOut,
   MailPlus,
   Menu,
+  ScrollText,
   Search,
   Send,
   Settings,
@@ -138,6 +139,16 @@ export default function AppLayout() {
             <ShieldCheck size={17} />
             <span>Registered Users</span>
           </NavLink>
+          {user?.isSuperAdmin === true && (
+            <NavLink
+              to="/activity-logs"
+              className={({ isActive }) => `app-nav__link${isActive ? " is-active" : ""}`}
+              onClick={closeSidebar}
+            >
+              <ScrollText size={17} />
+              <span>Activity Logs</span>
+            </NavLink>
+          )}
 
           <div className="app-nav__label">Campaigns</div>
           <NavLink

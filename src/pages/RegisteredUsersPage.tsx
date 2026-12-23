@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import {
   getRegisteredUsers,
-  isSuperAdminRole,
+  isProtectedSuperAdmin,
   updateUserApprovalStatus,
   type AuthUser,
 } from "../services/authApi";
@@ -112,7 +112,7 @@ export default function RegisteredUsersPage() {
     target: AuthUser,
     nextStatus: ApprovalState
   ) => {
-    if (isSuperAdminRole(target.role)) {
+    if (isProtectedSuperAdmin(target)) {
       setError(
         "Super Admin account is protected and cannot be modified, rejected, or deleted."
       );
@@ -394,7 +394,7 @@ export default function RegisteredUsersPage() {
                 <tbody>
                   {filteredUsers.map((u) => {
                     const st = getApprovalState(u);
-                    const isProtected = isSuperAdminRole(u.role);
+                    const isProtected = isProtectedSuperAdmin(u);
                     const busy = updatingId === u.id;
                     return (
                       <tr key={u.id || u.email}>
@@ -489,7 +489,7 @@ export default function RegisteredUsersPage() {
             <div className="ru-card-grid">
               {filteredUsers.map((u) => {
                 const st = getApprovalState(u);
-                const isProtected = isSuperAdminRole(u.role);
+                const isProtected = isProtectedSuperAdmin(u);
                 const busy = updatingId === u.id;
                 return (
                   <article className="ru-card" key={u.id || u.email}>

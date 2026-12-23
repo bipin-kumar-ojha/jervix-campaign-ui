@@ -14,6 +14,7 @@ import TemplateStudioPage from "./pages/TemplateStudioPage";
 import HistoryPage from "./pages/HistoryPage";
 import SettingsPage from "./pages/SettingsPage";
 import RegisteredUsersPage from "./pages/RegisteredUsersPage";
+import ActivityLogsPage from "./pages/ActivityLogsPage";
 import UnsubscribePage from "./pages/UnsubscribePage";
 
 function HomeRedirect() {
@@ -50,6 +51,7 @@ export default function App() {
             <Route path="/templates/:id/edit" element={<TemplateStudioPage />} />
             <Route path="/history" element={<HistoryPage />} />
             <Route path="/users" element={<RegisteredUsersPage />} />
+            <Route path="/activity-logs" element={<ActivityLogsPage />} />
             <Route path="/settings" element={<SettingsPage />} />
 
             {/* Aliases matching legacy jervix-website admin URLs */}

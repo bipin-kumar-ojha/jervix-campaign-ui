@@ -14,6 +14,8 @@ export interface AuthUser {
   email: string;
   companyName: string;
   role: string;
+  isSuperAdmin?: boolean;
+  isProtected?: boolean;
   approvalStatus?: string;
   defaultSenderName?: string;
   defaultSenderEmail?: string;
@@ -23,7 +25,17 @@ export interface AuthUser {
 export function isSuperAdminRole(role?: string): boolean {
   if (!role) return false;
   const normalized = role.trim().toLowerCase().replace(/[\s_-]+/g, "");
-  return normalized === "superadmin";
+  return (
+    normalized === "superadmin" ||
+    normalized === "superadministrator" ||
+    normalized === "rootadmin"
+  );
+}
+
+export function isProtectedSuperAdmin(user?: Partial<AuthUser> | null): boolean {
+  if (!user) return false;
+  if (user.isSuperAdmin === true || user.isProtected === true) return true;
+  return isSuperAdminRole(user.role);
 }
 
 export interface RegisterResult {
@@ -108,6 +120,9 @@ export function getSession(): AuthSession | null {
         email,
         companyName: parsed?.user?.companyName || "My Workspace",
         role: parsed?.user?.role || "owner",
+        isSuperAdmin: parsed?.user?.isSuperAdmin,
+        isProtected: parsed?.user?.isProtected,
+        approvalStatus: parsed?.user?.approvalStatus,
         defaultSenderName:
           parsed?.user?.defaultSenderName ||
           parsed?.user?.companyName ||
@@ -165,6 +180,24 @@ function normalizeUser(
     fallback.name ||
     email.split("@")[0];
 
+  const rolesArr = Array.isArray(raw?.roles)
+    ? raw.roles.filter((r): r is string => typeof r === "string")
+    : [];
+  const rawRoleStr =
+    (typeof raw?.role === "string" && raw.role.trim()) ||
+    (typeof raw?.userRole === "string" && raw.userRole.trim()) ||
+    (typeof raw?.accountType === "string" && raw.accountType.trim()) ||
+    (rolesArr.find((r) => isSuperAdminRole(r)) || rolesArr[0] || "");
+  const isSuper =
+    typeof raw?.isSuperAdmin === "boolean"
+      ? raw.isSuperAdmin
+      : typeof raw?.is_super_admin === "boolean"
+        ? raw.is_super_admin
+        : raw?.superAdmin === true ||
+          isSuperAdminRole(rawRoleStr) ||
+          rolesArr.some((r) => isSuperAdminRole(r));
+  const isProtected = isSuper || raw?.isProtected === true || raw?.protected === true;
+
   return {
     id:
       (typeof raw?._id === "string" && raw._id) ||
@@ -173,7 +206,9 @@ function normalizeUser(
     name,
     email,
     companyName,
-    role: typeof raw?.role === "string" && raw.role.trim() ? raw.role.trim() : "owner",
+    role: rawRoleStr || "owner",
+    isSuperAdmin: isSuper || undefined,
+    isProtected: isProtected || undefined,
     approvalStatus:
       typeof raw?.approvalStatus === "string"
         ? raw.approvalStatus.trim().toLowerCase()
@@ -430,7 +465,7 @@ export async function updateUserProfile(
     throw new Error("You must be signed in to update your profile.");
   }
 
-  if (isSuperAdminRole(existing.user.role)) {
+  if (isProtectedSuperAdmin(existing.user)) {
     throw new Error(
       "Super Admin account is protected and cannot be modified."
     );
@@ -586,7 +621,7 @@ export async function updateUserApprovalStatus(
   const localMatch = readMockUsers().find(
     (u) => u.id === userId || (fallbackUser && u.email === fallbackUser.email)
   );
-  if (isSuperAdminRole(fallbackUser?.role) || isSuperAdminRole(localMatch?.role)) {
+  if (isProtectedSuperAdmin(fallbackUser) || isProtectedSuperAdmin(localMatch)) {
     throw new Error(
       "Super Admin account is protected and cannot be modified, rejected, or deleted."
     );
@@ -683,7 +718,7 @@ export async function deleteRegisteredUser(
   const localMatch = readMockUsers().find(
     (u) => u.id === userId || (fallbackUser && u.email === fallbackUser.email)
   );
-  if (isSuperAdminRole(fallbackUser?.role) || isSuperAdminRole(localMatch?.role)) {
+  if (isProtectedSuperAdmin(fallbackUser) || isProtectedSuperAdmin(localMatch)) {
     throw new Error(
       "Super Admin account is protected and cannot be deleted."
     );

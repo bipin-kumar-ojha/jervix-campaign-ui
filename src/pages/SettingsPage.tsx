@@ -1,12 +1,12 @@
 import { useState, type FormEvent } from "react";
 import { Lock } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
-import { isSuperAdminRole } from "../services/authApi";
+import { isProtectedSuperAdmin } from "../services/authApi";
 import { API_ORIGIN, USE_MOCK } from "../services/httpClient";
 
 export default function SettingsPage() {
   const { user, updateProfile } = useAuth();
-  const isProtectedSuperAdmin = isSuperAdminRole(user?.role);
+  const isProtectedSuperAdminAccount = isProtectedSuperAdmin(user);
   const [name, setName] = useState(user?.name || "");
   const [companyName, setCompanyName] = useState(user?.companyName || "");
   const [defaultSenderName, setDefaultSenderName] = useState(
@@ -21,7 +21,7 @@ export default function SettingsPage() {
 
   const handleSave = async (e: FormEvent) => {
     e.preventDefault();
-    if (isProtectedSuperAdmin) {
+    if (isProtectedSuperAdminAccount) {
       setError("Super Admin account is protected and cannot be modified.");
       return;
     }
@@ -89,7 +89,7 @@ export default function SettingsPage() {
                 <span className="ec-step-kicker">Profile &amp; Defaults</span>
                 <h2>Workspace Settings</h2>
               </div>
-              {isProtectedSuperAdmin && (
+              {isProtectedSuperAdminAccount && (
                 <span className="ec-status-pill ec-status-pill--sent">
                   <Lock size={12} style={{ marginRight: "0.25rem", verticalAlign: "-1px" }} />
                   Protected
@@ -97,7 +97,7 @@ export default function SettingsPage() {
               )}
             </div>
 
-            {isProtectedSuperAdmin && (
+            {isProtectedSuperAdminAccount && (
               <div className="ec-banner ec-banner--error" role="status" style={{ marginBottom: "1rem" }}>
                 <span>
                   This Super Admin account is permanently protected and cannot be edited, rejected, or deleted by any user — including itself.
@@ -111,7 +111,7 @@ export default function SettingsPage() {
                 type="text"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                disabled={isProtectedSuperAdmin}
+                disabled={isProtectedSuperAdminAccount}
                 required
               />
             </label>
@@ -127,7 +127,7 @@ export default function SettingsPage() {
                 type="text"
                 value={companyName}
                 onChange={(e) => setCompanyName(e.target.value)}
-                disabled={isProtectedSuperAdmin}
+                disabled={isProtectedSuperAdminAccount}
                 required
               />
             </label>
@@ -139,7 +139,7 @@ export default function SettingsPage() {
                 value={defaultSenderName}
                 onChange={(e) => setDefaultSenderName(e.target.value)}
                 placeholder="e.g., Jervix Technologies"
-                disabled={isProtectedSuperAdmin}
+                disabled={isProtectedSuperAdminAccount}
               />
             </label>
 
@@ -150,22 +150,22 @@ export default function SettingsPage() {
                 value={defaultSenderEmail}
                 onChange={(e) => setDefaultSenderEmail(e.target.value)}
                 placeholder="e.g., info@jervix.com"
-                disabled={isProtectedSuperAdmin}
+                disabled={isProtectedSuperAdminAccount}
               />
             </label>
 
             <div className="ec-action-bar">
               <span className="ec-muted-note">
-                {isProtectedSuperAdmin
+                {isProtectedSuperAdminAccount
                   ? "Super Admin profile is read-only"
                   : "Applied automatically to new campaigns"}
               </span>
               <button
                 type="submit"
                 className="ec-btn ec-btn--primary"
-                disabled={saving || isProtectedSuperAdmin}
+                disabled={saving || isProtectedSuperAdminAccount}
               >
-                {saving ? "Saving..." : isProtectedSuperAdmin ? "Protected" : "Save Settings"}
+                {saving ? "Saving..." : isProtectedSuperAdminAccount ? "Protected" : "Save Settings"}
               </button>
             </div>
           </form>
