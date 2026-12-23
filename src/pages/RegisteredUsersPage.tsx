@@ -5,6 +5,7 @@ import {
   Info,
   LayoutGrid,
   List,
+  Lock,
   RefreshCw,
   RotateCcw,
   Search,
@@ -14,6 +15,7 @@ import {
 } from "lucide-react";
 import {
   getRegisteredUsers,
+  isSuperAdminRole,
   updateUserApprovalStatus,
   type AuthUser,
 } from "../services/authApi";
@@ -110,6 +112,12 @@ export default function RegisteredUsersPage() {
     target: AuthUser,
     nextStatus: ApprovalState
   ) => {
+    if (isSuperAdminRole(target.role)) {
+      setError(
+        "Super Admin account is protected and cannot be modified, rejected, or deleted."
+      );
+      return;
+    }
     setUpdatingId(target.id);
     setError(null);
     try {
@@ -386,6 +394,7 @@ export default function RegisteredUsersPage() {
                 <tbody>
                   {filteredUsers.map((u) => {
                     const st = getApprovalState(u);
+                    const isProtected = isSuperAdminRole(u.role);
                     const busy = updatingId === u.id;
                     return (
                       <tr key={u.id || u.email}>
@@ -404,7 +413,11 @@ export default function RegisteredUsersPage() {
                           </a>
                         </td>
                         <td>
-                          <span className="ru-role-chip">{u.role || "owner"}</span>
+                          <span
+                            className={`ru-role-chip${isProtected ? " ru-role-chip--superadmin" : ""}`}
+                          >
+                            {isProtected ? "Super Admin" : u.role || "owner"}
+                          </span>
                         </td>
                         <td>
                           <span className={`ru-status ru-status--${st}`}>
@@ -419,42 +432,52 @@ export default function RegisteredUsersPage() {
                           {u.createdAt ? formatShortDate(u.createdAt) : "—"}
                         </td>
                         <td style={{ textAlign: "right" }}>
-                          <div className="ru-actions">
-                            {st !== "approved" && (
-                              <button
-                                type="button"
-                                className="ru-act-btn ru-act-btn--approve"
-                                disabled={busy}
-                                onClick={() => void handleStatusChange(u, "approved")}
-                              >
-                                <CheckCircle2 size={13} />
-                                <span>Approve</span>
-                              </button>
-                            )}
-                            {st !== "rejected" && (
-                              <button
-                                type="button"
-                                className="ru-act-btn ru-act-btn--reject"
-                                disabled={busy}
-                                onClick={() => void handleStatusChange(u, "rejected")}
-                              >
-                                <XCircle size={13} />
-                                <span>Reject</span>
-                              </button>
-                            )}
-                            {st !== "pending" && (
-                              <button
-                                type="button"
-                                className="ru-act-btn ru-act-btn--ghost"
-                                disabled={busy}
-                                onClick={() => void handleStatusChange(u, "pending")}
-                                title="Move back to pending review"
-                              >
-                                <RotateCcw size={12} />
-                                <span>Pending</span>
-                              </button>
-                            )}
-                          </div>
+                          {isProtected ? (
+                            <span
+                              className="ru-protected-badge"
+                              title="Super Admin cannot be updated, rejected, or deleted"
+                            >
+                              <Lock size={12} />
+                              <span>Protected</span>
+                            </span>
+                          ) : (
+                            <div className="ru-actions">
+                              {st !== "approved" && (
+                                <button
+                                  type="button"
+                                  className="ru-act-btn ru-act-btn--approve"
+                                  disabled={busy}
+                                  onClick={() => void handleStatusChange(u, "approved")}
+                                >
+                                  <CheckCircle2 size={13} />
+                                  <span>Approve</span>
+                                </button>
+                              )}
+                              {st !== "rejected" && (
+                                <button
+                                  type="button"
+                                  className="ru-act-btn ru-act-btn--reject"
+                                  disabled={busy}
+                                  onClick={() => void handleStatusChange(u, "rejected")}
+                                >
+                                  <XCircle size={13} />
+                                  <span>Reject</span>
+                                </button>
+                              )}
+                              {st !== "pending" && (
+                                <button
+                                  type="button"
+                                  className="ru-act-btn ru-act-btn--ghost"
+                                  disabled={busy}
+                                  onClick={() => void handleStatusChange(u, "pending")}
+                                  title="Move back to pending review"
+                                >
+                                  <RotateCcw size={12} />
+                                  <span>Pending</span>
+                                </button>
+                              )}
+                            </div>
+                          )}
                         </td>
                       </tr>
                     );
@@ -466,6 +489,7 @@ export default function RegisteredUsersPage() {
             <div className="ru-card-grid">
               {filteredUsers.map((u) => {
                 const st = getApprovalState(u);
+                const isProtected = isSuperAdminRole(u.role);
                 const busy = updatingId === u.id;
                 return (
                   <article className="ru-card" key={u.id || u.email}>
@@ -495,7 +519,11 @@ export default function RegisteredUsersPage() {
                       </div>
                       <div className="ru-card__meta-row">
                         <span>Role</span>
-                        <span className="ru-role-chip">{u.role || "owner"}</span>
+                        <span
+                          className={`ru-role-chip${isProtected ? " ru-role-chip--superadmin" : ""}`}
+                        >
+                          {isProtected ? "Super Admin" : u.role || "owner"}
+                        </span>
                       </div>
                       <div className="ru-card__meta-row">
                         <span>Registered</span>
@@ -504,38 +532,50 @@ export default function RegisteredUsersPage() {
                     </div>
 
                     <div className="ru-card__foot">
-                      {st !== "approved" && (
-                        <button
-                          type="button"
-                          className="ru-act-btn ru-act-btn--approve"
-                          disabled={busy}
-                          onClick={() => void handleStatusChange(u, "approved")}
+                      {isProtected ? (
+                        <span
+                          className="ru-protected-badge"
+                          title="Super Admin cannot be updated, rejected, or deleted"
                         >
-                          <CheckCircle2 size={13} />
-                          <span>Approve</span>
-                        </button>
-                      )}
-                      {st !== "rejected" && (
-                        <button
-                          type="button"
-                          className="ru-act-btn ru-act-btn--reject"
-                          disabled={busy}
-                          onClick={() => void handleStatusChange(u, "rejected")}
-                        >
-                          <XCircle size={13} />
-                          <span>Reject</span>
-                        </button>
-                      )}
-                      {st !== "pending" && (
-                        <button
-                          type="button"
-                          className="ru-act-btn ru-act-btn--ghost"
-                          disabled={busy}
-                          onClick={() => void handleStatusChange(u, "pending")}
-                        >
-                          <RotateCcw size={12} />
-                          <span>Pending</span>
-                        </button>
+                          <Lock size={12} />
+                          <span>Protected</span>
+                        </span>
+                      ) : (
+                        <>
+                          {st !== "approved" && (
+                            <button
+                              type="button"
+                              className="ru-act-btn ru-act-btn--approve"
+                              disabled={busy}
+                              onClick={() => void handleStatusChange(u, "approved")}
+                            >
+                              <CheckCircle2 size={13} />
+                              <span>Approve</span>
+                            </button>
+                          )}
+                          {st !== "rejected" && (
+                            <button
+                              type="button"
+                              className="ru-act-btn ru-act-btn--reject"
+                              disabled={busy}
+                              onClick={() => void handleStatusChange(u, "rejected")}
+                            >
+                              <XCircle size={13} />
+                              <span>Reject</span>
+                            </button>
+                          )}
+                          {st !== "pending" && (
+                            <button
+                              type="button"
+                              className="ru-act-btn ru-act-btn--ghost"
+                              disabled={busy}
+                              onClick={() => void handleStatusChange(u, "pending")}
+                            >
+                              <RotateCcw size={12} />
+                              <span>Pending</span>
+                            </button>
+                          )}
+                        </>
                       )}
                     </div>
                   </article>

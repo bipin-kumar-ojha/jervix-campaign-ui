@@ -20,6 +20,12 @@ export interface AuthUser {
   createdAt?: string;
 }
 
+export function isSuperAdminRole(role?: string): boolean {
+  if (!role) return false;
+  const normalized = role.trim().toLowerCase().replace(/[\s_-]+/g, "");
+  return normalized === "superadmin";
+}
+
 export interface RegisterResult {
   status: "pending" | "approved";
   message: string;
@@ -424,6 +430,12 @@ export async function updateUserProfile(
     throw new Error("You must be signed in to update your profile.");
   }
 
+  if (isSuperAdminRole(existing.user.role)) {
+    throw new Error(
+      "Super Admin account is protected and cannot be modified."
+    );
+  }
+
   const nextUser: AuthUser = {
     ...existing.user,
     name: payload.name.trim() || existing.user.name,
@@ -571,6 +583,15 @@ export async function updateUserApprovalStatus(
   status: "approved" | "rejected" | "pending",
   fallbackUser?: AuthUser
 ): Promise<{ user: AuthUser; storageMode: "api" | "local" }> {
+  const localMatch = readMockUsers().find(
+    (u) => u.id === userId || (fallbackUser && u.email === fallbackUser.email)
+  );
+  if (isSuperAdminRole(fallbackUser?.role) || isSuperAdminRole(localMatch?.role)) {
+    throw new Error(
+      "Super Admin account is protected and cannot be modified, rejected, or deleted."
+    );
+  }
+
   if (USE_MOCK) {
     await waitMock(200);
     const list = readMockUsers();
@@ -653,4 +674,55 @@ export async function updateUserApprovalStatus(
     user: { ...baseUser, approvalStatus: status },
     storageMode: "local",
   };
+}
+
+export async function deleteRegisteredUser(
+  userId: string,
+  fallbackUser?: AuthUser
+): Promise<{ storageMode: "api" | "local" }> {
+  const localMatch = readMockUsers().find(
+    (u) => u.id === userId || (fallbackUser && u.email === fallbackUser.email)
+  );
+  if (isSuperAdminRole(fallbackUser?.role) || isSuperAdminRole(localMatch?.role)) {
+    throw new Error(
+      "Super Admin account is protected and cannot be deleted."
+    );
+  }
+
+  if (USE_MOCK) {
+    await waitMock(200);
+    writeMockUsers(
+      readMockUsers().filter(
+        (u) => u.id !== userId && (!fallbackUser || u.email !== fallbackUser.email)
+      )
+    );
+    return { storageMode: "local" };
+  }
+
+  const encodedId = encodeURIComponent(userId);
+  const endpoints = [
+    `/api/v1/auth/users/${encodedId}`,
+    `/api/v1/users/${encodedId}`,
+    `/api/v1/admin/users/${encodedId}`,
+  ];
+
+  let lastError: string | null = null;
+  for (const endpoint of endpoints) {
+    const res = await apiRequest(endpoint, { method: "DELETE" });
+    if (res.ok) return { storageMode: "api" };
+    if (res.status === 404 || res.status === 405) continue;
+    lastError = res.errorMessage || `Unable to delete user (${res.status}).`;
+    break;
+  }
+
+  if (lastError) {
+    throw new Error(lastError);
+  }
+
+  writeMockUsers(
+    readMockUsers().filter(
+      (u) => u.id !== userId && (!fallbackUser || u.email !== fallbackUser.email)
+    )
+  );
+  return { storageMode: "local" };
 }

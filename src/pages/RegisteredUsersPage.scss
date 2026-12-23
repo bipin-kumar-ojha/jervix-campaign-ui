@@ -423,6 +423,26 @@
   font-weight: 600;
   padding: 0.18rem 0.52rem;
   text-transform: capitalize;
+
+  &--superadmin {
+    background: linear-gradient(120deg, #eafaf6 0%, #fef3c7 100%);
+    color: #0d6e60;
+    font-weight: 700;
+  }
+}
+
+.ru-protected-badge {
+  align-items: center;
+  background: #f8fafc;
+  border: 1px solid #dce3ec;
+  border-radius: 999px;
+  color: #475569;
+  display: inline-flex;
+  font-size: 0.72rem;
+  font-weight: 650;
+  gap: 0.34rem;
+  padding: 0.28rem 0.7rem;
+  white-space: nowrap;
 }
 
 .ru-status {
