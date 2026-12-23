@@ -5,6 +5,7 @@ import {
   CalendarClock,
   CheckCircle2,
   FileCode2,
+  Gauge,
   MailPlus,
   RefreshCw,
   Send,
@@ -13,6 +14,8 @@ import {
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import {
+  DEFAULT_DAILY_EMAIL_LIMIT,
+  getBrevoQuota,
   getCampaignHistory,
   getCampaignHistoryById,
   getGroups,
@@ -20,6 +23,7 @@ import {
   getTemplates,
   syncAllCampaignStatuses,
   syncCampaignStatus,
+  type BrevoQuota,
   type CampaignHistoryRecord,
   type CampaignLeadRecipient,
   type ContactGroup,
@@ -392,6 +396,19 @@ function DashboardSkeleton() {
         <span>Syncing contacts, campaigns, templates, and follow-ups...</span>
       </div>
 
+      {/* Quota Skeleton */}
+      <div className="dash-quota-card" aria-hidden="true">
+        <div className="dash-quota-card__info">
+          <span className="dash-skel dash-skel--icon" />
+          <div style={{ display: "grid", gap: "0.38rem", flex: 1 }}>
+            <span className="dash-skel" style={{ height: 12, width: 170 }} />
+            <span className="dash-skel" style={{ height: 10, width: 240 }} />
+          </div>
+        </div>
+        <span className="dash-skel" style={{ height: 10, width: 220, borderRadius: 999 }} />
+        <span className="dash-skel" style={{ height: 32, width: 92, borderRadius: 999 }} />
+      </div>
+
       {/* KPI Skeletons */}
       <section className="dash-kpi-grid" aria-hidden="true">
         {Array.from({ length: 5 }).map((_, idx) => (
@@ -500,6 +517,8 @@ export default function DashboardPage() {
   const [templates, setTemplates] = useState<EmailTemplate[]>([]);
   const [history, setHistory] = useState<CampaignHistoryRecord[]>([]);
   const [visits, setVisits] = useState<OfflineVisit[]>([]);
+  const [quota, setQuota] = useState<BrevoQuota | null>(null);
+  const [refreshingQuota, setRefreshingQuota] = useState(false);
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -530,6 +549,8 @@ export default function DashboardPage() {
       setTemplates(fetchedTemplates);
       setHistory(fetchedCampaigns);
       setVisits(visitsRes.visits);
+      const fetchedQuota = await getBrevoQuota(fetchedCampaigns, DEFAULT_DAILY_EMAIL_LIMIT);
+      setQuota(fetchedQuota);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to load workspace metrics.");
     } finally {
@@ -721,11 +742,23 @@ export default function DashboardPage() {
     try {
       const result = await syncAllCampaignStatuses();
       setHistory(result.records);
+      const updatedQuota = await getBrevoQuota(result.records, DEFAULT_DAILY_EMAIL_LIMIT);
+      setQuota(updatedQuota);
       setNotice(result.message);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to sync statuses from Brevo.");
     } finally {
       setSyncingAll(false);
+    }
+  };
+
+  const handleRefreshQuota = async () => {
+    setRefreshingQuota(true);
+    try {
+      const updatedQuota = await getBrevoQuota(history, DEFAULT_DAILY_EMAIL_LIMIT);
+      setQuota(updatedQuota);
+    } finally {
+      setRefreshingQuota(false);
     }
   };
 
@@ -759,6 +792,19 @@ export default function DashboardPage() {
 
   const firstName = user?.name?.trim().split(/\s+/)[0] || "there";
   const dueFollowUps = followUpStats.overdue + followUpStats.today;
+  const effectiveQuota: BrevoQuota = quota || {
+    dailyLimit: DEFAULT_DAILY_EMAIL_LIMIT,
+    usedToday: 0,
+    remainingToday: DEFAULT_DAILY_EMAIL_LIMIT,
+    source: "history",
+    updatedAt: new Date().toISOString(),
+  };
+  const quotaUsedPct = Math.min(
+    100,
+    Math.round((effectiveQuota.usedToday / Math.max(1, effectiveQuota.dailyLimit)) * 100)
+  );
+  const quotaTone =
+    quotaUsedPct >= 95 ? "danger" : quotaUsedPct >= 75 ? "warn" : "ok";
 
   return (
     <main className="dash-page">
@@ -795,6 +841,9 @@ export default function DashboardPage() {
                 <Link to="/follow-ups" className="dash-header__stat-pill">
                   <b>{dueFollowUps}</b> follow-up{dueFollowUps === 1 ? "" : "s"} due
                 </Link>
+                <span className={`dash-header__stat-pill dash-header__stat-pill--${quotaTone}`}>
+                  <b>{effectiveQuota.remainingToday}</b> / {effectiveQuota.dailyLimit} emails left today
+                </span>
               </>
             )}
           </div>
@@ -857,6 +906,73 @@ export default function DashboardPage() {
         <DashboardSkeleton />
       ) : (
         <div className="dash-fade-in" style={{ display: "grid", gap: "1.15rem" }}>
+      {/* Daily Brevo Email Quota Strip */}
+      <section className={`dash-quota-card dash-quota-card--${quotaTone}`} aria-label="Daily Brevo email limit">
+        <div className="dash-quota-card__info">
+          <span className={`dash-quota-card__icon dash-quota-card__icon--${quotaTone}`}>
+            <Gauge size={18} />
+          </span>
+          <div className="dash-quota-card__copy">
+            <div className="dash-quota-card__title-row">
+              <strong>Daily Brevo Email Limit</strong>
+              <span
+                className={`dash-quota-badge ${
+                  effectiveQuota.source === "brevo"
+                    ? "dash-quota-badge--live"
+                    : "dash-quota-badge--calc"
+                }`}
+              >
+                {effectiveQuota.source === "brevo"
+                  ? "Live from Brevo"
+                  : effectiveQuota.source === "local"
+                    ? "Demo mode"
+                    : "Est. from today's sends"}
+              </span>
+            </div>
+            <p>
+              <b>{effectiveQuota.usedToday}</b> sent today &middot; {quotaUsedPct}% of{" "}
+              <b>{effectiveQuota.dailyLimit}</b> daily quota used
+              {effectiveQuota.resetsAt
+                ? ` · Resets ${new Date(effectiveQuota.resetsAt).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}`
+                : " · Resets daily"}
+            </p>
+          </div>
+        </div>
+
+        <div className="dash-quota-card__meter">
+          <div className="dash-quota-card__numbers">
+            <strong>{effectiveQuota.remainingToday}</strong>
+            <span>left today</span>
+          </div>
+          <div
+            className="dash-quota-track"
+            role="progressbar"
+            aria-valuenow={quotaUsedPct}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-label="Daily email quota used"
+          >
+            <div
+              className={`dash-quota-fill dash-quota-fill--${quotaTone}`}
+              style={{ width: `${quotaUsedPct}%` }}
+            />
+          </div>
+        </div>
+
+        <div className="dash-quota-card__actions">
+          <button
+            type="button"
+            className="dash-quota-refresh"
+            onClick={() => void handleRefreshQuota()}
+            disabled={refreshingQuota}
+            title="Refresh remaining daily quota"
+          >
+            <RefreshCw size={13} className={refreshingQuota ? "is-spinning" : ""} />
+            <span>{refreshingQuota ? "Checking..." : "Refresh"}</span>
+          </button>
+        </div>
+      </section>
+
       {/* 5-Card KPI Strip */}
       <section className="dash-kpi-grid" aria-label="Workspace KPI metrics">
         <Link to="/contacts" className="dash-kpi">

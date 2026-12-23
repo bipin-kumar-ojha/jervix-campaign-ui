@@ -3,6 +3,18 @@ import { apiRequest, USE_MOCK, waitMock } from "./httpClient";
 const CANDIDATE_PREFIXES = ["/api/v1/campaigns", "/api/campaigns"];
 let cachedPrefix: string | null = null;
 
+export const DEFAULT_DAILY_EMAIL_LIMIT = 300;
+
+export interface BrevoQuota {
+  dailyLimit: number;
+  usedToday: number;
+  remainingToday: number;
+  source: "brevo" | "history" | "local";
+  planType?: string;
+  resetsAt?: string;
+  updatedAt: string;
+}
+
 export type CampaignStatus = "Draft" | "Sending" | "Completed";
 
 export interface ContactGroup {
@@ -1583,4 +1595,112 @@ export async function syncAllCampaignStatuses(): Promise<{
     message: pickString(data, ["message"], "Statuses synced from Brevo."),
     totalUpdatedEvents: Number(data.totalUpdatedEvents ?? 0),
   };
+}
+
+function getLocalDayStamp(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso.slice(0, 10);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+function pickFiniteNumber(
+  obj: Record<string, unknown>,
+  keys: string[]
+): number | undefined {
+  for (const key of keys) {
+    const val = obj[key];
+    if (typeof val === "number" && Number.isFinite(val)) return val;
+    if (typeof val === "string" && val.trim() !== "") {
+      const parsed = Number(val);
+      if (Number.isFinite(parsed)) return parsed;
+    }
+  }
+  return undefined;
+}
+
+export function computeQuotaFromHistory(
+  history: CampaignHistoryRecord[],
+  dailyLimit = DEFAULT_DAILY_EMAIL_LIMIT
+): BrevoQuota {
+  const todayStamp = getLocalDayStamp(new Date().toISOString());
+  const usedToday = history.reduce((sum, item) => {
+    if (getLocalDayStamp(item.date) !== todayStamp) return sum;
+    return sum + Math.max(0, item.sent || 0);
+  }, 0);
+  return {
+    dailyLimit,
+    usedToday,
+    remainingToday: Math.max(0, dailyLimit - usedToday),
+    source: USE_MOCK ? "local" : "history",
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export async function getBrevoQuota(
+  historyFallback: CampaignHistoryRecord[] = [],
+  dailyLimitFallback = DEFAULT_DAILY_EMAIL_LIMIT
+): Promise<BrevoQuota> {
+  if (USE_MOCK) {
+    return computeQuotaFromHistory(historyFallback, dailyLimitFallback);
+  }
+
+  try {
+    const data = await requestWithPrefixFallback("/quota", {
+      method: "GET",
+    });
+    const obj = extractObject(data);
+    const limit =
+      pickFiniteNumber(obj, [
+        "dailyLimit",
+        "limit",
+        "totalCredits",
+        "planCredits",
+        "dailyQuota",
+      ]) ?? dailyLimitFallback;
+    const rawUsed = pickFiniteNumber(obj, [
+      "usedToday",
+      "sentToday",
+      "used",
+      "consumed",
+    ]);
+    const rawRemaining = pickFiniteNumber(obj, [
+      "remainingToday",
+      "remaining",
+      "left",
+      "credits",
+      "available",
+    ]);
+
+    const usedToday =
+      rawUsed !== undefined
+        ? Math.max(0, rawUsed)
+        : rawRemaining !== undefined
+          ? Math.max(0, limit - rawRemaining)
+          : computeQuotaFromHistory(historyFallback, limit).usedToday;
+
+    const remainingToday =
+      rawRemaining !== undefined
+        ? Math.max(0, rawRemaining)
+        : Math.max(0, limit - usedToday);
+
+    const sourceRaw = pickString(obj, ["source"], "brevo").toLowerCase();
+    const source: BrevoQuota["source"] =
+      sourceRaw === "history" || sourceRaw === "local" ? sourceRaw : "brevo";
+
+    return {
+      dailyLimit: Math.max(1, limit),
+      usedToday,
+      remainingToday,
+      source,
+      planType: pickString(obj, ["planType", "plan"], "") || undefined,
+      resetsAt: pickString(obj, ["resetsAt", "resetAt"], "") || undefined,
+      updatedAt: pickString(obj, ["updatedAt"], new Date().toISOString()),
+    };
+  } catch {
+    // Backend /quota endpoint not deployed yet — fall back to today's sent count
+    return computeQuotaFromHistory(historyFallback, dailyLimitFallback);
+  }
 }

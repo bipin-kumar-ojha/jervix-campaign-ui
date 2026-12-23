@@ -266,6 +266,238 @@
     background: #ffffff;
     transform: translateY(-1px);
   }
+
+  &--ok {
+    background: rgba(234, 250, 246, 0.9);
+    color: #0d6e60;
+
+    b {
+      color: #0a584d;
+    }
+  }
+
+  &--warn {
+    background: rgba(254, 243, 199, 0.92);
+    color: #92400e;
+
+    b {
+      color: #78350f;
+    }
+  }
+
+  &--danger {
+    background: rgba(254, 226, 226, 0.94);
+    color: #b91c1c;
+
+    b {
+      color: #991b1b;
+    }
+  }
+}
+
+/* ---------- Daily Brevo Email Quota Strip ---------- */
+.dash-quota-card {
+  align-items: center;
+  background: #ffffff;
+  border: 1px solid #e6ebf2;
+  border-radius: 14px;
+  box-shadow: 0 4px 16px -14px rgba(15, 23, 42, 0.16);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem 1.4rem;
+  justify-content: space-between;
+  padding: 0.92rem 1.2rem;
+
+  &--warn {
+    background: linear-gradient(90deg, #fffdf5 0%, #ffffff 65%);
+    border-color: #fde68a;
+  }
+
+  &--danger {
+    background: linear-gradient(90deg, #fff6f6 0%, #ffffff 65%);
+    border-color: #fecaca;
+  }
+}
+
+.dash-quota-card__info {
+  align-items: center;
+  display: flex;
+  flex: 1.25 1 280px;
+  gap: 0.8rem;
+  min-width: 0;
+}
+
+.dash-quota-card__icon {
+  align-items: center;
+  border-radius: 10px;
+  display: inline-flex;
+  flex-shrink: 0;
+  height: 38px;
+  justify-content: center;
+  width: 38px;
+
+  &--ok {
+    background: #eafaf6;
+    color: #0d8a78;
+  }
+
+  &--warn {
+    background: #fef3c7;
+    color: #b45309;
+  }
+
+  &--danger {
+    background: #fee2e2;
+    color: #dc2626;
+  }
+}
+
+.dash-quota-card__copy {
+  display: grid;
+  gap: 0.18rem;
+  min-width: 0;
+
+  p {
+    color: #64748b;
+    font-size: 0.76rem;
+    margin: 0;
+
+    b {
+      color: #0f172a;
+      font-variant-numeric: tabular-nums;
+      font-weight: 700;
+    }
+  }
+}
+
+.dash-quota-card__title-row {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+
+  strong {
+    color: #0f172a;
+    font-size: 0.88rem;
+    font-weight: 700;
+  }
+}
+
+.dash-quota-badge {
+  border-radius: 999px;
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  padding: 0.16rem 0.52rem;
+  text-transform: uppercase;
+
+  &--live {
+    background: #eafaf6;
+    color: #0d8a78;
+  }
+
+  &--calc {
+    background: #f1f5f9;
+    color: #64748b;
+  }
+}
+
+.dash-quota-card__meter {
+  display: grid;
+  flex: 1 1 230px;
+  gap: 0.36rem;
+  max-width: 340px;
+  min-width: 200px;
+}
+
+.dash-quota-card__numbers {
+  align-items: baseline;
+  display: flex;
+  gap: 0.38rem;
+  justify-content: flex-end;
+
+  strong {
+    color: #0f172a;
+    font-size: 1.24rem;
+    font-variant-numeric: tabular-nums;
+    font-weight: 750;
+    letter-spacing: -0.02em;
+    line-height: 1;
+  }
+
+  span {
+    color: #64748b;
+    font-size: 0.74rem;
+    font-weight: 500;
+  }
+}
+
+.dash-quota-track {
+  background: #edf2f7;
+  border-radius: 999px;
+  height: 8px;
+  overflow: hidden;
+  width: 100%;
+}
+
+.dash-quota-fill {
+  border-radius: 999px;
+  height: 100%;
+  transition: width 360ms cubic-bezier(0.22, 1, 0.36, 1);
+
+  &--ok {
+    background: linear-gradient(90deg, #0d8a78 0%, #14b8a6 100%);
+  }
+
+  &--warn {
+    background: linear-gradient(90deg, #d97706 0%, #f59e0b 100%);
+  }
+
+  &--danger {
+    background: linear-gradient(90deg, #dc2626 0%, #f43f5e 100%);
+  }
+}
+
+.dash-quota-card__actions {
+  align-items: center;
+  display: flex;
+  flex-shrink: 0;
+}
+
+.dash-quota-refresh {
+  align-items: center;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 999px;
+  color: #334155;
+  cursor: pointer;
+  display: inline-flex;
+  font-size: 0.75rem;
+  font-weight: 600;
+  gap: 0.36rem;
+  padding: 0.42rem 0.85rem;
+  transition: all 140ms ease;
+
+  &:hover:not(:disabled) {
+    background: #eafaf6;
+    border-color: #99e2d4;
+    color: #0d8a78;
+  }
+
+  &:disabled {
+    cursor: not-allowed;
+    opacity: 0.6;
+  }
+}
+
+@keyframes dash-quota-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.is-spinning {
+  animation: dash-quota-spin 0.8s linear infinite;
 }
 
 .dash-header__actions {
