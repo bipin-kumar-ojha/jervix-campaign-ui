@@ -162,13 +162,8 @@ export default function CampaignsPage() {
           .filter((l) => !l.unsubscribed && ids.includes(l.id))
           .map((l) => l.id);
         setSelectedLeadIds(validIds);
-      } else if (fetchedLeads.length > 0) {
-        setSelectedLeadIds(
-          fetchedLeads
-            .filter((l) => !l.unsubscribed)
-            .slice(0, 3)
-            .map((l) => l.id)
-        );
+      } else {
+        setSelectedLeadIds([]);
       }
 
       if (fetchedTemplates.length > 0) {

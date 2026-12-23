@@ -477,3 +477,180 @@ export async function logoutUser(): Promise<void> {
     clearSession();
   }
 }
+
+export interface RegisteredUsersResult {
+  users: AuthUser[];
+  storageMode: "api" | "local";
+}
+
+function stripPassword(record: MockUserRecord): AuthUser {
+  const { password: _unused, ...user } = record;
+  void _unused;
+  return user;
+}
+
+function extractUsersList(data: Record<string, unknown>): Record<string, unknown>[] {
+  const candidate =
+    (Array.isArray(data.users) && data.users) ||
+    (Array.isArray(data.data) && data.data) ||
+    (Array.isArray(data.items) && data.items) ||
+    (data.data &&
+    typeof data.data === "object" &&
+    !Array.isArray(data.data) &&
+    Array.isArray((data.data as Record<string, unknown>).users)
+      ? ((data.data as Record<string, unknown>).users as unknown[])
+      : null) ||
+    (data.data &&
+    typeof data.data === "object" &&
+    !Array.isArray(data.data) &&
+    Array.isArray((data.data as Record<string, unknown>).items)
+      ? ((data.data as Record<string, unknown>).items as unknown[])
+      : null) ||
+    [];
+  return candidate.filter(
+    (item): item is Record<string, unknown> =>
+      Boolean(item) && typeof item === "object" && !Array.isArray(item)
+  );
+}
+
+function getLocalRegisteredUsers(): AuthUser[] {
+  const stored = readMockUsers().map(stripPassword);
+  const current = getSession()?.user;
+  if (current && !stored.some((u) => u.email === current.email)) {
+    return [
+      { ...current, approvalStatus: current.approvalStatus || "approved" },
+      ...stored,
+    ];
+  }
+  return stored.map((u) => ({
+    ...u,
+    approvalStatus: u.approvalStatus || "pending",
+  }));
+}
+
+export async function getRegisteredUsers(): Promise<RegisteredUsersResult> {
+  if (USE_MOCK) {
+    await waitMock(220);
+    return { users: getLocalRegisteredUsers(), storageMode: "local" };
+  }
+
+  const endpoints = [
+    "/api/v1/auth/users",
+    "/api/v1/users",
+    "/api/v1/admin/users",
+  ];
+
+  let lastError: string | null = null;
+  for (const endpoint of endpoints) {
+    const res = await apiRequest(endpoint, { method: "GET" });
+    if (res.ok) {
+      const rawList = extractUsersList(res.data);
+      const users = rawList.map((raw) => {
+        const email =
+          typeof raw.email === "string" ? raw.email.trim().toLowerCase() : "";
+        return normalizeUser(raw, { email });
+      });
+      return { users, storageMode: "api" };
+    }
+    if (res.status === 404 || res.status === 405) {
+      continue;
+    }
+    lastError = res.errorMessage || `Request failed (${res.status}).`;
+    break;
+  }
+
+  if (lastError) {
+    throw new Error(lastError);
+  }
+
+  return { users: getLocalRegisteredUsers(), storageMode: "local" };
+}
+
+export async function updateUserApprovalStatus(
+  userId: string,
+  status: "approved" | "rejected" | "pending",
+  fallbackUser?: AuthUser
+): Promise<{ user: AuthUser; storageMode: "api" | "local" }> {
+  if (USE_MOCK) {
+    await waitMock(200);
+    const list = readMockUsers();
+    let updated: AuthUser | null = null;
+    const nextList = list.map((u) => {
+      if (u.id === userId || (fallbackUser && u.email === fallbackUser.email)) {
+        const nextRec = { ...u, approvalStatus: status };
+        updated = stripPassword(nextRec);
+        return nextRec;
+      }
+      return u;
+    });
+    writeMockUsers(nextList);
+    if (!updated && fallbackUser) {
+      updated = { ...fallbackUser, approvalStatus: status };
+    }
+    if (!updated) {
+      throw new Error("User record not found.");
+    }
+    return { user: updated, storageMode: "local" };
+  }
+
+  const encodedId = encodeURIComponent(userId);
+  const endpoints = [
+    `/api/v1/auth/users/${encodedId}/approval`,
+    `/api/v1/users/${encodedId}/approval`,
+    `/api/v1/admin/users/${encodedId}/approval`,
+    `/api/v1/auth/users/${encodedId}`,
+  ];
+
+  let lastError: string | null = null;
+  for (const endpoint of endpoints) {
+    const res = await apiRequest(endpoint, {
+      method: "PATCH",
+      body: JSON.stringify({
+        approvalStatus: status,
+        status,
+        isApproved: status === "approved",
+      }),
+    });
+    if (res.ok) {
+      const { user } = extractAuthPayload(res.data, {
+        email: fallbackUser?.email || "",
+        name: fallbackUser?.name,
+        companyName: fallbackUser?.companyName,
+      });
+      return {
+        user: {
+          ...fallbackUser,
+          ...user,
+          approvalStatus: status,
+        },
+        storageMode: "api",
+      };
+    }
+    if (res.status === 404 || res.status === 405) {
+      continue;
+    }
+    lastError = res.errorMessage || `Unable to update user status (${res.status}).`;
+    break;
+  }
+
+  if (lastError) {
+    throw new Error(lastError);
+  }
+
+  // Fallback to local mock update if backend route not yet deployed
+  const list = readMockUsers();
+  const nextList = list.map((u) =>
+    u.id === userId || (fallbackUser && u.email === fallbackUser.email)
+      ? { ...u, approvalStatus: status }
+      : u
+  );
+  writeMockUsers(nextList);
+  const baseUser = fallbackUser || getLocalRegisteredUsers().find((u) => u.id === userId);
+  if (!baseUser) {
+    throw new Error("User record not found.");
+  }
+  return {
+    user: { ...baseUser, approvalStatus: status },
+    storageMode: "local",
+  };
+}

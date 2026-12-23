@@ -13,6 +13,7 @@ import {
   Search,
   Send,
   Settings,
+  ShieldCheck,
   User,
   Users,
   X,
@@ -128,6 +129,14 @@ export default function AppLayout() {
           >
             <CalendarClock size={17} />
             <span>Client Follow-Ups</span>
+          </NavLink>
+          <NavLink
+            to="/users"
+            className={({ isActive }) => `app-nav__link${isActive ? " is-active" : ""}`}
+            onClick={closeSidebar}
+          >
+            <ShieldCheck size={17} />
+            <span>Registered Users</span>
           </NavLink>
 
           <div className="app-nav__label">Campaigns</div>
