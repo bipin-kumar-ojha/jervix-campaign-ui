@@ -38,6 +38,14 @@ export interface CampaignLeadRecipient {
   createdAt?: string;
   unsubscribed?: boolean;
   unsubscribedAt?: string;
+  bounced?: boolean;
+  bouncedAt?: string;
+  bounceReason?: string;
+  bounceStatus?: string;
+}
+
+export function isLeadSendable(lead: CampaignLeadRecipient): boolean {
+  return !lead.unsubscribed && !lead.bounced;
 }
 
 export interface UnsubscribePayload {
@@ -745,10 +753,21 @@ function normalizeLead(raw: unknown, idx: number): CampaignLeadRecipient | null 
   if (!email) return null;
 
   const rawStatus = pickString(obj, ["status"], "").toLowerCase();
+  const rawEmailStatus = pickString(obj, ["emailStatus", "deliveryStatus"], "").toLowerCase();
   const isUnsubscribed =
     Boolean(obj.unsubscribed) ||
     Boolean(obj.isUnsubscribed) ||
     rawStatus === "unsubscribed";
+  const isBounced =
+    Boolean(obj.bounced) ||
+    Boolean(obj.isBounced) ||
+    rawStatus === "bounced" ||
+    rawStatus === "blocked" ||
+    rawStatus === "invalid" ||
+    rawEmailStatus === "bounced" ||
+    rawEmailStatus === "blocked" ||
+    rawEmailStatus === "failed" ||
+    rawEmailStatus === "invalid";
 
   const apiGroups = normalizeGroupNames(
     obj.groups ?? obj.group ?? obj.groupName ?? obj.tags
@@ -791,6 +810,10 @@ function normalizeLead(raw: unknown, idx: number): CampaignLeadRecipient | null 
     createdAt: pickString(obj, ["createdAt", "updatedAt"], ""),
     unsubscribed: isUnsubscribed,
     unsubscribedAt: pickString(obj, ["unsubscribedAt"], "") || undefined,
+    bounced: isBounced || undefined,
+    bouncedAt: pickString(obj, ["bouncedAt"], "") || undefined,
+    bounceReason: pickString(obj, ["bounceReason", "lastBounceReason"], "") || undefined,
+    bounceStatus: isBounced ? pickString(obj, ["bounceStatus"], "Bounced") : undefined,
   };
 }
 
@@ -1633,6 +1656,170 @@ export async function syncAllCampaignStatuses(): Promise<{
     message: pickString(data, ["message"], "Statuses synced from Brevo."),
     totalUpdatedEvents: Number(data.totalUpdatedEvents ?? 0),
   };
+}
+
+const BOUNCE_OVERRIDE_KEY = "jervix_campaign_bounced_override_v1";
+
+interface BounceOverrideEntry {
+  bounced: boolean;
+  status?: string;
+  reason?: string;
+  updatedAt: string;
+}
+
+function readBounceOverrides(): Record<string, BounceOverrideEntry> {
+  return readLocal<Record<string, BounceOverrideEntry>>(BOUNCE_OVERRIDE_KEY, {});
+}
+
+function writeBounceOverrides(map: Record<string, BounceOverrideEntry>) {
+  writeLocal(BOUNCE_OVERRIDE_KEY, map);
+}
+
+const BOUNCE_HISTORY_STATUSES = new Set(["bounced", "blocked", "failed", "spam"]);
+
+export interface BouncedEmailInfo {
+  status: string;
+  reason: string;
+  date?: string;
+}
+
+export function collectBouncedEmailsFromHistory(
+  history: CampaignHistoryRecord[]
+): Map<string, BouncedEmailInfo> {
+  const map = new Map<string, BouncedEmailInfo>();
+  // Walk newest-first so the most recent bounce reason wins
+  const sorted = [...history].sort((a, b) =>
+    (b.date || "").localeCompare(a.date || "")
+  );
+  sorted.forEach((cmp) => {
+    (cmp.recipients || []).forEach((rec) => {
+      const email = (rec.email || "").trim().toLowerCase();
+      if (!email) return;
+      const st = (rec.status || "").trim().toLowerCase();
+      if (!BOUNCE_HISTORY_STATUSES.has(st)) return;
+      if (map.has(email)) return;
+      map.set(email, {
+        status: rec.status || "Bounced",
+        reason: rec.brevoEvent || rec.detail || "Delivery failed",
+        date: rec.lastEventAt || rec.bouncedAt || cmp.date,
+      });
+    });
+  });
+  return map;
+}
+
+export function applyBounceSuppression(
+  leads: CampaignLeadRecipient[],
+  history: CampaignHistoryRecord[]
+): CampaignLeadRecipient[] {
+  const fromHistory = collectBouncedEmailsFromHistory(history);
+  const overrides = readBounceOverrides();
+
+  return leads.map((lead) => {
+    const email = lead.email.trim().toLowerCase();
+    const override = overrides[email];
+    if (override) {
+      if (!override.bounced) {
+        return {
+          ...lead,
+          bounced: false,
+          bounceReason: undefined,
+          bounceStatus: undefined,
+        };
+      }
+      return {
+        ...lead,
+        bounced: true,
+        bouncedAt: override.updatedAt,
+        bounceStatus: override.status || "Bounced",
+        bounceReason: override.reason || "Marked invalid / bounced",
+      };
+    }
+
+    if (lead.bounced) {
+      return lead;
+    }
+
+    const hit = fromHistory.get(email);
+    if (hit) {
+      return {
+        ...lead,
+        bounced: true,
+        bouncedAt: hit.date,
+        bounceStatus: hit.status,
+        bounceReason: hit.reason,
+      };
+    }
+
+    return lead;
+  });
+}
+
+export async function setLeadBounceStatus(
+  lead: CampaignLeadRecipient,
+  bounced: boolean,
+  reason?: string
+): Promise<CampaignLeadRecipient> {
+  const email = lead.email.trim().toLowerCase();
+  const overrides = readBounceOverrides();
+  const now = new Date().toISOString();
+  overrides[email] = {
+    bounced,
+    status: bounced ? "Bounced" : undefined,
+    reason: bounced ? reason || "Marked invalid / bounced" : undefined,
+    updatedAt: now,
+  };
+  writeBounceOverrides(overrides);
+
+  if (!USE_MOCK) {
+    try {
+      await requestWithPrefixFallback(`/leads/${encodeURIComponent(lead.id)}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          bounced,
+          emailStatus: bounced ? "bounced" : "active",
+          bounceReason: bounced ? reason || "Marked invalid / bounced" : "",
+          bouncedAt: bounced ? now : null,
+        }),
+      });
+    } catch {
+      // Backend field optional — local suppression override already applied
+    }
+  }
+
+  return {
+    ...lead,
+    bounced,
+    bouncedAt: bounced ? now : undefined,
+    bounceStatus: bounced ? "Bounced" : undefined,
+    bounceReason: bounced ? reason || "Marked invalid / bounced" : undefined,
+  };
+}
+
+export function exportBouncedContactsCsv(leads: CampaignLeadRecipient[]) {
+  const header = ["Name", "Email", "Business Name", "Status", "Reason", "Date", "Groups"];
+  const esc = (val?: string) => `"${String(val || "").replace(/"/g, '""')}"`;
+  const rows = leads.map((l) =>
+    [
+      esc(l.name),
+      esc(l.email),
+      esc(l.businessName),
+      esc(l.bounceStatus || "Bounced"),
+      esc(l.bounceReason || "Delivery failed"),
+      esc(l.bouncedAt || ""),
+      esc((l.groups || []).join("; ")),
+    ].join(",")
+  );
+  const csv = [header.join(","), ...rows].join("\n");
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `bounced-contacts-${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
 }
 
 function getLocalDayStamp(iso: string): string {

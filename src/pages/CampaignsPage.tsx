@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { Mail } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import {
+  applyBounceSuppression,
   applyPreviewMergeTags,
   deleteTemplate,
   getCampaignHistory,
@@ -10,6 +11,7 @@ import {
   getGroups,
   getLeads,
   getTemplates,
+  isLeadSendable,
   saveTemplate,
   sendCampaign,
   sendTestEmail,
@@ -127,13 +129,14 @@ export default function CampaignsPage() {
         getTemplates(),
         getCampaignHistory(),
       ]);
-      setLeads(fetchedLeads);
+      const processedLeads = applyBounceSuppression(fetchedLeads, fetchedHistory);
+      setLeads(processedLeads);
       setTemplates(fetchedTemplates);
       setHistory(fetchedHistory);
 
       const mergedGroups = new Map<string, ContactGroup>();
       fetchedGroups.forEach((g) => mergedGroups.set(g.name.toLowerCase(), g));
-      fetchedLeads.forEach((l) => {
+      processedLeads.forEach((l) => {
         (l.groups || []).forEach((name) => {
           const key = name.toLowerCase();
           if (!mergedGroups.has(key)) {
@@ -158,8 +161,8 @@ export default function CampaignsPage() {
           .split(",")
           .map((id) => id.trim())
           .filter(Boolean);
-        const validIds = fetchedLeads
-          .filter((l) => !l.unsubscribed && ids.includes(l.id))
+        const validIds = processedLeads
+          .filter((l) => isLeadSendable(l) && ids.includes(l.id))
           .map((l) => l.id);
         setSelectedLeadIds(validIds);
       } else {
@@ -222,12 +225,14 @@ export default function CampaignsPage() {
       const members = leads.filter((l) =>
         (l.groups || []).some((g) => g.toLowerCase() === grp.name.toLowerCase())
       );
-      const subscribed = members.filter((l) => !l.unsubscribed).length;
-      const unsubscribed = members.length - subscribed;
+      const subscribed = members.filter((l) => isLeadSendable(l)).length;
+      const bounced = members.filter((l) => Boolean(l.bounced)).length;
+      const unsubscribed = members.filter((l) => Boolean(l.unsubscribed) && !l.bounced).length;
       return {
         ...grp,
         total: members.length,
         subscribed,
+        bounced,
         unsubscribed,
       };
     });
@@ -238,7 +243,7 @@ export default function CampaignsPage() {
     const lowerSet = new Set(selectedGroupNames.map((n) => n.toLowerCase()));
     const seen = new Set<string>();
     return leads.filter((l) => {
-      if (l.unsubscribed) return false;
+      if (!isLeadSendable(l)) return false;
       const inGroup = (l.groups || []).some((g) => lowerSet.has(g.toLowerCase()));
       if (!inGroup) return false;
       const key = l.email.toLowerCase();
@@ -249,7 +254,7 @@ export default function CampaignsPage() {
   }, [leads, selectedGroupNames]);
 
   const selectableFilteredLeads = useMemo(
-    () => filteredLeads.filter((l) => !l.unsubscribed),
+    () => filteredLeads.filter((l) => isLeadSendable(l)),
     [filteredLeads]
   );
 
@@ -257,15 +262,31 @@ export default function CampaignsPage() {
     selectableFilteredLeads.length > 0 &&
     selectableFilteredLeads.every((l) => selectedLeadIds.includes(l.id));
 
-  const validCsvRows = useMemo(() => csvRows.filter((r) => r.valid), [csvRows]);
-  const invalidCsvCount = useMemo(() => csvRows.filter((r) => !r.valid).length, [csvRows]);
+  const suppressedEmails = useMemo(
+    () =>
+      new Set(
+        leads
+          .filter((l) => !isLeadSendable(l))
+          .map((l) => l.email.toLowerCase())
+      ),
+    [leads]
+  );
+
+  const validCsvRows = useMemo(
+    () => csvRows.filter((r) => r.valid && !suppressedEmails.has(r.email.toLowerCase())),
+    [csvRows, suppressedEmails]
+  );
+  const invalidCsvCount = useMemo(
+    () => csvRows.filter((r) => !r.valid || suppressedEmails.has(r.email.toLowerCase())).length,
+    [csvRows, suppressedEmails]
+  );
   const allCsvSelected =
     validCsvRows.length > 0 && validCsvRows.every((r) => selectedCsvIds.includes(r.id));
 
   const selectedRecipients = useMemo(() => {
     if (recipientMode === "leads") {
       return leads
-        .filter((l) => !l.unsubscribed && selectedLeadIds.includes(l.id))
+        .filter((l) => isLeadSendable(l) && selectedLeadIds.includes(l.id))
         .map((l) => ({ name: l.name, email: l.email, businessName: l.businessName }));
     }
     if (recipientMode === "groups") {
@@ -315,7 +336,7 @@ export default function CampaignsPage() {
 
   const handleToggleLead = (id: string) => {
     const target = leads.find((l) => l.id === id);
-    if (target?.unsubscribed) return;
+    if (!target || !isLeadSendable(target)) return;
     setSelectedLeadIds((prev) =>
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
     );
@@ -734,11 +755,19 @@ export default function CampaignsPage() {
                               <div>
                                 <strong>{grp.name}</strong>
                                 <span>
-                                  {grp.subscribed} subscribed contact
+                                  {grp.subscribed} sendable contact
                                   {grp.subscribed === 1 ? "" : "s"}
                                 </span>
-                                {grp.unsubscribed > 0 && (
-                                  <small>{grp.unsubscribed} unsubscribed (auto-skipped)</small>
+                                {(grp.bounced > 0 || grp.unsubscribed > 0) && (
+                                  <small>
+                                    {[
+                                      grp.bounced > 0 ? `${grp.bounced} bounced` : "",
+                                      grp.unsubscribed > 0 ? `${grp.unsubscribed} unsubscribed` : "",
+                                    ]
+                                      .filter(Boolean)
+                                      .join(" · ")}{" "}
+                                    (auto-skipped)
+                                  </small>
                                 )}
                               </div>
                               <input
@@ -877,13 +906,14 @@ export default function CampaignsPage() {
                             </tr>
                           ) : (
                             filteredLeads.map((lead) => {
-                              const checked = !lead.unsubscribed && selectedLeadIds.includes(lead.id);
+                              const sendable = isLeadSendable(lead);
+                              const checked = sendable && selectedLeadIds.includes(lead.id);
                               return (
                                 <tr
                                   key={lead.id}
                                   className={checked ? "is-selected" : ""}
-                                  onClick={() => !lead.unsubscribed && handleToggleLead(lead.id)}
-                                  style={lead.unsubscribed ? { opacity: 0.65, cursor: "not-allowed" } : undefined}
+                                  onClick={() => sendable && handleToggleLead(lead.id)}
+                                  style={!sendable ? { opacity: 0.65, cursor: "not-allowed" } : undefined}
                                 >
                                   <td
                                     className="ec-col-check"
@@ -892,7 +922,7 @@ export default function CampaignsPage() {
                                     <input
                                       type="checkbox"
                                       checked={checked}
-                                      disabled={lead.unsubscribed}
+                                      disabled={!sendable}
                                       onChange={() => handleToggleLead(lead.id)}
                                       aria-label={`Select ${lead.name}`}
                                     />
@@ -903,7 +933,14 @@ export default function CampaignsPage() {
                                   <td>{lead.email}</td>
                                   <td>{lead.businessName}</td>
                                   <td>
-                                    {lead.unsubscribed ? (
+                                    {lead.bounced ? (
+                                      <span
+                                        className="ec-status-pill ec-status-pill--bounced"
+                                        title={lead.bounceReason || "Bounced / Failed email (auto-skipped)"}
+                                      >
+                                        {lead.bounceStatus || "Bounced"}
+                                      </span>
+                                    ) : lead.unsubscribed ? (
                                       <span className="ec-status-pill ec-status-pill--failed">
                                         Unsubscribed
                                       </span>

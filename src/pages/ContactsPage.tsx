@@ -1,15 +1,30 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { FolderPlus, Pencil, Send, Tag, Trash2 } from "lucide-react";
 import {
+  Ban,
+  Download,
+  FolderPlus,
+  Pencil,
+  RotateCcw,
+  Send,
+  Tag,
+  Trash2,
+} from "lucide-react";
+import {
+  applyBounceSuppression,
   createGroup,
   createLead,
   deleteGroup,
   deleteLead,
+  exportBouncedContactsCsv,
+  getCampaignHistory,
   getGroups,
   getLeads,
+  isLeadSendable,
+  setLeadBounceStatus,
   updateLead,
   updateLeadGroups,
+  type CampaignHistoryRecord,
   type CampaignLeadRecipient,
   type ContactGroup,
 } from "../services/emailCampaignApi";
@@ -28,12 +43,14 @@ import {
 
 const ALL_GROUPS = "__all__";
 const UNGROUPED = "__ungrouped__";
+type StatusFilter = "active" | "bounced" | "unsubscribed" | "all";
 
 export default function ContactsPage() {
   const navigate = useNavigate();
   const [leads, setLeads] = useState<CampaignLeadRecipient[]>([]);
   const [groups, setGroups] = useState<ContactGroup[]>([]);
   const [activeGroup, setActiveGroup] = useState<string>(ALL_GROUPS);
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("active");
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -55,13 +72,18 @@ export default function ContactsPage() {
     setLoading(true);
     setError(null);
     try {
-      const [leadList, groupList] = await Promise.all([getLeads(), getGroups()]);
-      setLeads(leadList);
+      const [leadList, groupList, historyList] = await Promise.all([
+        getLeads(),
+        getGroups(),
+        getCampaignHistory().catch(() => [] as CampaignHistoryRecord[]),
+      ]);
+      const processedLeads = applyBounceSuppression(leadList, historyList);
+      setLeads(processedLeads);
 
       // Merge explicit groups with any group names discovered on loaded contacts
       const mergedMap = new Map<string, ContactGroup>();
       groupList.forEach((g) => mergedMap.set(g.name.toLowerCase(), g));
-      leadList.forEach((lead) => {
+      processedLeads.forEach((lead) => {
         (lead.groups || []).forEach((name) => {
           const key = name.toLowerCase();
           if (!mergedMap.has(key)) {
@@ -103,6 +125,14 @@ export default function ContactsPage() {
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return leads.filter((l) => {
+      const matchesStatus =
+        statusFilter === "all"
+          ? true
+          : statusFilter === "bounced"
+            ? Boolean(l.bounced)
+            : statusFilter === "unsubscribed"
+              ? Boolean(l.unsubscribed) && !l.bounced
+              : isLeadSendable(l);
       const matchesGroup =
         activeGroup === ALL_GROUPS
           ? true
@@ -117,17 +147,18 @@ export default function ContactsPage() {
         l.email.toLowerCase().includes(q) ||
         l.businessName.toLowerCase().includes(q) ||
         l.source.toLowerCase().includes(q) ||
+        (l.bounceReason || "").toLowerCase().includes(q) ||
         (l.website || "").toLowerCase().includes(q) ||
         (l.phone || "").toLowerCase().includes(q) ||
         (l.location || "").toLowerCase().includes(q) ||
         (l.category || "").toLowerCase().includes(q) ||
         (l.groups || []).some((g) => g.toLowerCase().includes(q));
-      return matchesGroup && matchesSearch;
+      return matchesStatus && matchesGroup && matchesSearch;
     });
-  }, [leads, activeGroup, search]);
+  }, [leads, activeGroup, statusFilter, search]);
 
   const selectableFiltered = useMemo(
-    () => filtered.filter((l) => !l.unsubscribed),
+    () => filtered.filter((l) => isLeadSendable(l)),
     [filtered]
   );
 
@@ -135,13 +166,28 @@ export default function ContactsPage() {
     if (activeGroup === ALL_GROUPS || activeGroup === UNGROUPED) return 0;
     return leads.filter(
       (l) =>
-        !l.unsubscribed &&
+        isLeadSendable(l) &&
         (l.groups || []).some((g) => g.toLowerCase() === activeGroup.toLowerCase())
     ).length;
   }, [leads, activeGroup]);
 
+  const activeCount = useMemo(
+    () => leads.filter((l) => isLeadSendable(l)).length,
+    [leads]
+  );
+
+  const bouncedCount = useMemo(
+    () => leads.filter((l) => Boolean(l.bounced)).length,
+    [leads]
+  );
+
+  const bouncedLeads = useMemo(
+    () => leads.filter((l) => Boolean(l.bounced)),
+    [leads]
+  );
+
   const unsubscribedCount = useMemo(
-    () => leads.filter((l) => l.unsubscribed).length,
+    () => leads.filter((l) => Boolean(l.unsubscribed) && !l.bounced).length,
     [leads]
   );
 
@@ -151,9 +197,26 @@ export default function ContactsPage() {
 
   const toggleOne = (id: string) => {
     const target = leads.find((l) => l.id === id);
-    if (target?.unsubscribed) return;
+    if (!target || !isLeadSendable(target)) return;
     setSelectedIds((prev) =>
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const handleToggleBounce = async (lead: CampaignLeadRecipient, bounced: boolean) => {
+    const updated = await setLeadBounceStatus(
+      lead,
+      bounced,
+      bounced ? "Manually marked invalid / bounced" : undefined
+    );
+    setLeads((prev) => prev.map((item) => (item.id === lead.id ? updated : item)));
+    if (bounced) {
+      setSelectedIds((prev) => prev.filter((id) => id !== lead.id));
+    }
+    setToast(
+      bounced
+        ? `${lead.email} moved to Bounced / Failed (excluded from future sends).`
+        : `${lead.email} restored to Active contacts.`
     );
   };
 
@@ -534,14 +597,78 @@ export default function ContactsPage() {
             </button>
           </div>
 
+          <div className="ec-group-bar" style={{ paddingTop: "0.2rem" }} role="tablist" aria-label="Filter contacts by delivery status">
+            <button
+              type="button"
+              className={`ec-group-pill${statusFilter === "active" ? " is-active" : ""}`}
+              onClick={() => {
+                setStatusFilter("active");
+                setSelectedIds([]);
+              }}
+            >
+              <span>Active (Sendable)</span>
+              <span className="ec-group-pill__count">{activeCount}</span>
+            </button>
+            <button
+              type="button"
+              className={`ec-group-pill${statusFilter === "bounced" ? " is-active" : ""}`}
+              style={
+                bouncedCount > 0 && statusFilter !== "bounced"
+                  ? { borderColor: "#fecdd3", color: "#be123c", background: "#fff5f6" }
+                  : undefined
+              }
+              onClick={() => {
+                setStatusFilter("bounced");
+                setSelectedIds([]);
+              }}
+            >
+              <span>Bounced / Failed</span>
+              <span className="ec-group-pill__count">{bouncedCount}</span>
+            </button>
+            <button
+              type="button"
+              className={`ec-group-pill${statusFilter === "unsubscribed" ? " is-active" : ""}`}
+              onClick={() => {
+                setStatusFilter("unsubscribed");
+                setSelectedIds([]);
+              }}
+            >
+              <span>Unsubscribed</span>
+              <span className="ec-group-pill__count">{unsubscribedCount}</span>
+            </button>
+            <button
+              type="button"
+              className={`ec-group-pill${statusFilter === "all" ? " is-active" : ""}`}
+              onClick={() => setStatusFilter("all")}
+            >
+              <span>All Contacts</span>
+              <span className="ec-group-pill__count">{leads.length}</span>
+            </button>
+
+            {statusFilter === "bounced" && bouncedCount > 0 && (
+              <button
+                type="button"
+                className="ec-btn ec-btn--ghost ec-btn--sm"
+                onClick={() => exportBouncedContactsCsv(bouncedLeads)}
+              >
+                <Download size={13} />
+                <span>Export Bounced CSV</span>
+              </button>
+            )}
+          </div>
+
           <div className="ec-card__head">
             <div>
               <span className="ec-step-kicker">
-                {activeGroup === ALL_GROUPS
-                  ? "All Groups"
-                  : activeGroup === UNGROUPED
-                    ? "Ungrouped Contacts"
-                    : `Group · ${activeGroup}`}
+                {statusFilter === "bounced"
+                  ? "Separated · Auto-Skipped On Send"
+                  : statusFilter === "unsubscribed"
+                    ? "Opted Out · Auto-Skipped On Send"
+                    : activeGroup === ALL_GROUPS
+                      ? "All Groups"
+                      : activeGroup === UNGROUPED
+                        ? "Ungrouped Contacts"
+                        : `Group · ${activeGroup}`}
               </span>
               <h2>
                 {filtered.length} Contact{filtered.length === 1 ? "" : "s"}
@@ -591,7 +718,8 @@ export default function ContactsPage() {
               <label className="ec-check-label">
                 <input type="checkbox" checked={allSelected} onChange={toggleAll} />
                 <span>
-                  Select All Subscribed ({selectableFiltered.length} showing
+                  Select All Active ({selectableFiltered.length} showing
+                  {bouncedCount > 0 ? ` · ${bouncedCount} bounced separated` : ""}
                   {unsubscribedCount > 0 ? ` · ${unsubscribedCount} unsubscribed` : ""})
                 </span>
               </label>
@@ -633,13 +761,14 @@ export default function ContactsPage() {
                     </tr>
                   ) : (
                     filtered.map((lead) => {
-                      const checked = !lead.unsubscribed && selectedIds.includes(lead.id);
+                      const sendable = isLeadSendable(lead);
+                      const checked = sendable && selectedIds.includes(lead.id);
                       return (
                         <tr
                           key={lead.id}
                           className={checked ? "is-selected" : ""}
-                          onClick={() => !lead.unsubscribed && toggleOne(lead.id)}
-                          style={lead.unsubscribed ? { opacity: 0.72 } : undefined}
+                          onClick={() => sendable && toggleOne(lead.id)}
+                          style={!sendable ? { opacity: 0.74 } : undefined}
                         >
                           <td
                             className="ec-col-check"
@@ -648,7 +777,7 @@ export default function ContactsPage() {
                             <input
                               type="checkbox"
                               checked={checked}
-                              disabled={lead.unsubscribed}
+                              disabled={!sendable}
                               onChange={() => toggleOne(lead.id)}
                               aria-label={`Select ${lead.email}`}
                             />
@@ -698,37 +827,78 @@ export default function ContactsPage() {
                             </div>
                           </td>
                           <td>
-                            <span
-                              className={`ec-status-pill ${
-                                lead.unsubscribed
-                                  ? "ec-status-pill--failed"
-                                  : "ec-status-pill--sent"
-                              }`}
-                            >
-                              {lead.unsubscribed ? "Unsubscribed" : "Subscribed"}
-                            </span>
+                            {lead.bounced ? (
+                              <div>
+                                <span
+                                  className="ec-status-pill ec-status-pill--bounced"
+                                  title={lead.bounceReason || "Bounced / Failed email"}
+                                >
+                                  {lead.bounceStatus || "Bounced"}
+                                </span>
+                                {lead.bounceReason && (
+                                  <small style={{ display: "block", marginTop: "0.2rem", color: "#9f1239" }}>
+                                    {lead.bounceReason}
+                                  </small>
+                                )}
+                              </div>
+                            ) : (
+                              <span
+                                className={`ec-status-pill ${
+                                  lead.unsubscribed
+                                    ? "ec-status-pill--failed"
+                                    : "ec-status-pill--sent"
+                                }`}
+                              >
+                                {lead.unsubscribed ? "Unsubscribed" : "Subscribed"}
+                              </span>
+                            )}
                           </td>
-                          <td>{formatShortDate(lead.createdAt)}</td>
+                          <td>{formatShortDate(lead.bounced ? lead.bouncedAt || lead.createdAt : lead.createdAt)}</td>
                           <td onClick={(e) => e.stopPropagation()}>
                             <div style={{ display: "flex", gap: "0.35rem" }}>
-                              <button
-                                type="button"
-                                className="ec-btn ec-btn--ghost ec-btn--icon"
-                                onClick={() => setEditingLead(lead)}
-                                title="Edit business details"
-                                aria-label={`Edit details for ${lead.email}`}
-                              >
-                                <Pencil size={13} />
-                              </button>
-                              <button
-                                type="button"
-                                className="ec-btn ec-btn--ghost ec-btn--icon"
-                                onClick={() => setAssignTargetLead(lead)}
-                                title="Edit groups"
-                                aria-label={`Edit groups for ${lead.email}`}
-                              >
-                                <Tag size={13} />
-                              </button>
+                              {lead.bounced ? (
+                                <button
+                                  type="button"
+                                  className="ec-btn ec-btn--ghost ec-btn--sm"
+                                  onClick={() => void handleToggleBounce(lead, false)}
+                                  title="Restore contact to Active sendable list"
+                                >
+                                  <RotateCcw size={12} />
+                                  <span>Restore</span>
+                                </button>
+                              ) : (
+                                <>
+                                  <button
+                                    type="button"
+                                    className="ec-btn ec-btn--ghost ec-btn--icon"
+                                    onClick={() => setEditingLead(lead)}
+                                    title="Edit business details"
+                                    aria-label={`Edit details for ${lead.email}`}
+                                  >
+                                    <Pencil size={13} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="ec-btn ec-btn--ghost ec-btn--icon"
+                                    onClick={() => setAssignTargetLead(lead)}
+                                    title="Edit groups"
+                                    aria-label={`Edit groups for ${lead.email}`}
+                                  >
+                                    <Tag size={13} />
+                                  </button>
+                                  {!lead.unsubscribed && (
+                                    <button
+                                      type="button"
+                                      className="ec-btn ec-btn--ghost ec-btn--icon"
+                                      onClick={() => void handleToggleBounce(lead, true)}
+                                      title="Move to Bounced / Failed list"
+                                      aria-label={`Mark ${lead.email} as bounced`}
+                                    >
+                                      <Ban size={13} />
+                                    </button>
+                                  )}
+                                </>
+                              )}
                               <button
                                 type="button"
                                 className="ec-btn ec-btn--danger ec-btn--icon"
