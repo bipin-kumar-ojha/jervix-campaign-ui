@@ -11,6 +11,7 @@ import {
   LogOut,
   MailPlus,
   Menu,
+  Receipt,
   ScrollText,
   Search,
   Send,
@@ -141,14 +142,24 @@ export default function AppLayout() {
             <span>Registered Users</span>
           </NavLink>
           {user?.isSuperAdmin === true && (
-            <NavLink
-              to="/activity-logs"
-              className={({ isActive }) => `app-nav__link${isActive ? " is-active" : ""}`}
-              onClick={closeSidebar}
-            >
-              <ScrollText size={17} />
-              <span>Activity Logs</span>
-            </NavLink>
+            <>
+              <NavLink
+                to="/admin/payments"
+                className={({ isActive }) => `app-nav__link${isActive ? " is-active" : ""}`}
+                onClick={closeSidebar}
+              >
+                <Receipt size={17} />
+                <span>Payment Ledger</span>
+              </NavLink>
+              <NavLink
+                to="/activity-logs"
+                className={({ isActive }) => `app-nav__link${isActive ? " is-active" : ""}`}
+                onClick={closeSidebar}
+              >
+                <ScrollText size={17} />
+                <span>Activity Logs</span>
+              </NavLink>
+            </>
           )}
 
           <div className="app-nav__label">Campaigns</div>

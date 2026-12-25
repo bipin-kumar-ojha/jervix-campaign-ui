@@ -23,6 +23,7 @@ import {
   formatPaymentAmount,
   formatPlanName,
   getPaymentHistory,
+  reconcileOwnPayment,
   verifySubscriptionPayment,
   type PaymentHistoryRecord,
 } from "../../services/paymentsApi";
@@ -152,7 +153,7 @@ export default function BillingPage() {
         currency: order.currency,
         order_id: order.orderId,
         name: "JervixMail",
-        description: "JervixMail Pro Plan (₹499/month)",
+        description: "JervixMail Pro — ₹499/mo + 18% GST (₹588.82)",
         image: `${window.location.origin}/assets/jervixMail-logo.png`,
         prefill: {
           name: user.name,
@@ -221,13 +222,49 @@ export default function BillingPage() {
     setRefreshing(true);
     setError(null);
     setNotice(null);
+    setSuccessMsg(null);
     try {
-      const updated = await refreshProfile();
-      if (updated && (isSuperAdminAccount(updated) || updated.hasActiveSubscription)) {
-        setSuccessMsg("Subscription confirmed! Redirecting to your dashboard...");
+      const pendingOrder = payments.find((p) => {
+        const s = p.status.toLowerCase();
+        return s === "created" || s === "pending" || s === "authorized";
+      });
+      const rec = await reconcileOwnPayment(
+        pendingOrder?.orderId || user.razorpayOrderId || undefined
+      );
+      const [updated, historyRes] = await Promise.all([
+        refreshProfile(),
+        getPaymentHistory().catch(() => null),
+      ]);
+      if (historyRes) {
+        setPayments(historyRes.payments);
+      }
+
+      if (
+        rec.outcome === "captured" ||
+        (updated && (isSuperAdminAccount(updated) || updated.hasActiveSubscription))
+      ) {
+        setSuccessMsg(
+          rec.outcome === "captured"
+            ? "Payment captured & verified! Redirecting to your dashboard..."
+            : "Subscription confirmed! Redirecting to your dashboard..."
+        );
         window.setTimeout(() => {
           navigate("/dashboard", { replace: true });
-        }, 700);
+        }, 800);
+      } else if (rec.outcome === "authorized") {
+        setNotice(
+          rec.message ||
+            "Your payment is authorized and awaiting capture from your bank/Razorpay. Please check again in a minute."
+        );
+      } else if (rec.outcome === "failed") {
+        setError(
+          rec.message ||
+            "Your last payment attempt failed. Please try again with Pay ₹588.82."
+        );
+      } else if (rec.outcome === "refunded") {
+        setNotice(
+          rec.message || "Your last payment was refunded. Activate Pro to continue."
+        );
       } else {
         setNotice(
           "No active subscription detected yet. If your payment just completed, wait a few seconds and click Refresh Payment Status again."
@@ -299,16 +336,16 @@ export default function BillingPage() {
               {hasActive
                 ? "JervixMail Pro Is Active"
                 : isExpired
-                  ? "Renew JervixMail Pro — ₹499/month"
-                  : "Account Approved! Activate JervixMail Pro — ₹499/month"}
+                  ? "Renew JervixMail Pro — ₹499/month + 18% GST"
+                  : "Account Approved! Activate JervixMail Pro — ₹499/month + 18% GST"}
             </h1>
 
             <p className="bill-lead">
               {hasActive
                 ? `Your ${user.companyName} workspace has full access to campaign sending, templates, analytics, and lead tools.`
                 : isExpired
-                  ? "Your previous JervixMail Pro subscription has ended. Reactivate below to resume launching campaigns and test emails."
-                  : `Welcome, ${user.companyName}! Your workspace has been approved. Complete your ₹499/month activation via Razorpay to unlock your dashboard.`}
+                  ? "Your previous JervixMail Pro subscription has ended. Reactivate below (₹588.82 incl. 18% GST) to resume launching campaigns and test emails."
+                  : `Welcome, ${user.companyName}! Your workspace has been approved. Complete your ₹499/month + 18% GST (₹588.82 total) activation via Razorpay to unlock your dashboard.`}
             </p>
 
             {(user.plan || user.subscriptionStatus || validTillLabel) && (
@@ -379,14 +416,22 @@ export default function BillingPage() {
                 <div className="bill-price">
                   <span className="bill-price__currency">₹</span>
                   <strong>499</strong>
-                  <span className="bill-price__period">/month</span>
+                  <span className="bill-price__period">/month + 18% GST</span>
                 </div>
               </div>
 
               <div className="bill-summary-lines">
                 <div>
-                  <span>Billing cycle</span>
-                  <strong>30 days access</strong>
+                  <span>Plan Price (Pro · 30 days)</span>
+                  <strong>₹499.00</strong>
+                </div>
+                <div>
+                  <span>GST (18%)</span>
+                  <strong>₹89.82</strong>
+                </div>
+                <div className="bill-summary-total">
+                  <span>Total Payable</span>
+                  <strong>₹588.82</strong>
                 </div>
                 <div>
                   <span>Account</span>
@@ -432,8 +477,8 @@ export default function BillingPage() {
                     : paying
                       ? "Opening Razorpay..."
                       : hasActive
-                        ? "Renew Early — ₹499 / Month"
-                        : "Pay ₹499 / Month"}
+                        ? "Renew Plan — ₹588.82"
+                        : "Pay ₹588.82 (incl. 18% GST)"}
                 </span>
                 {!paying && !verifying && <ArrowRight size={16} />}
               </button>
@@ -509,6 +554,16 @@ export default function BillingPage() {
                           <td>{formatPlanName(pay.plan)}</td>
                           <td>
                             <strong>{formatPaymentAmount(pay.amountPaise, pay.currency)}</strong>
+                            {(pay.gstAmount ?? 0) > 0 && (
+                              <small style={{ display: "block", color: "#64748b", fontSize: "0.7rem" }}>
+                                {formatPaymentAmount(
+                                  pay.baseAmount ?? pay.amountPaise - (pay.gstAmount || 0),
+                                  pay.currency
+                                )}{" "}
+                                + {formatPaymentAmount(pay.gstAmount || 0, pay.currency)} GST (
+                                {pay.gstRatePercent || 18}%)
+                              </small>
+                            )}
                           </td>
                           <td>
                             <span

@@ -10,6 +10,45 @@ import {
 
 export const SUPER_ADMIN_EMAIL = "info@jervix.com";
 
+export interface UserPaymentRecord {
+  id: string;
+  orderId: string;
+  paymentId?: string;
+  plan?: string;
+  amount: number;
+  baseAmount?: number;
+  gstRatePercent?: number;
+  gstAmount?: number;
+  currency: string;
+  status: string;
+  method?: string;
+  paidAt?: string;
+  planStartedAt?: string;
+  planValidTill?: string;
+  failureReason?: string;
+  createdAt?: string;
+}
+
+export interface UserPaymentSummary {
+  totalPayments: number;
+  paidCount: number;
+  failedCount: number;
+  totalAmountPaid: number;
+  totalAmountPaidINR: number;
+  lastPayment?: UserPaymentRecord | null;
+}
+
+export interface AdminUsersSummary {
+  totalUsers: number;
+  pendingApproval: number;
+  approvedUsers: number;
+  rejectedUsers: number;
+  activeSubscriptions: number;
+  expiredSubscriptions: number;
+  totalRevenuePaise: number;
+  totalRevenueINR: number;
+}
+
 export interface AuthUser {
   id: string;
   name: string;
@@ -18,15 +57,30 @@ export interface AuthUser {
   role: string;
   isSuperAdmin?: boolean;
   isProtected?: boolean;
+  isActive?: boolean;
+  organizationId?: string;
   approvalStatus?: string;
+  approvedAt?: string;
+  approvedBy?: string;
+  lastLoginAt?: string;
   plan?: string;
   subscriptionStatus?: string;
   planStartedAt?: string;
   planValidTill?: string;
   hasActiveSubscription?: boolean;
+  razorpayCustomerId?: string;
+  razorpayOrderId?: string;
+  razorpayPaymentId?: string;
+  isWarmup?: boolean;
+  warmupDays?: number;
+  warmupDailyLimit?: number;
+  warmupEndsAt?: string | null;
+  paymentSummary?: UserPaymentSummary;
+  payments?: UserPaymentRecord[];
   defaultSenderName?: string;
   defaultSenderEmail?: string;
   createdAt?: string;
+  updatedAt?: string;
 }
 
 export function isSuperAdminAccount(user?: Partial<AuthUser> | null): boolean {
@@ -202,6 +256,100 @@ export function clearSession() {
   clearStoredSession();
 }
 
+function normalizeUserPayment(raw: unknown, idx: number): UserPaymentRecord | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const r = raw as Record<string, unknown>;
+  const orderId =
+    (typeof r.orderId === "string" && r.orderId) ||
+    (typeof r.razorpayOrderId === "string" && r.razorpayOrderId) ||
+    (typeof r.razorpay_order_id === "string" && r.razorpay_order_id) ||
+    `order-${idx}`;
+  const rawAmt = Number(r.amount ?? 0);
+  const amount = Number.isFinite(rawAmt) ? rawAmt : 0;
+  const rawPricing =
+    r.pricing && typeof r.pricing === "object" && !Array.isArray(r.pricing)
+      ? (r.pricing as Record<string, unknown>)
+      : null;
+  const rawGst = Number(r.gstAmount ?? rawPricing?.gstAmount ?? NaN);
+  const rawGstRate = Number(r.gstRatePercent ?? rawPricing?.gstRatePercent ?? NaN);
+  const rawBase = Number(r.baseAmount ?? rawPricing?.baseAmount ?? NaN);
+  const gstAmount = Number.isFinite(rawGst)
+    ? Math.max(0, rawGst)
+    : amount === 58882
+      ? 8982
+      : 0;
+  const gstRatePercent = Number.isFinite(rawGstRate)
+    ? Math.max(0, rawGstRate)
+    : gstAmount > 0
+      ? 18
+      : 0;
+  const baseAmount = Number.isFinite(rawBase) && rawBase > 0
+    ? rawBase
+    : Math.max(0, amount - gstAmount);
+
+  return {
+    id:
+      (typeof r.id === "string" && r.id) ||
+      (typeof r._id === "string" && r._id) ||
+      orderId,
+    orderId,
+    paymentId:
+      (typeof r.paymentId === "string" && r.paymentId) ||
+      (typeof r.razorpayPaymentId === "string" && r.razorpayPaymentId) ||
+      undefined,
+    plan: typeof r.plan === "string" ? r.plan : undefined,
+    amount,
+    baseAmount,
+    gstRatePercent,
+    gstAmount,
+    currency: typeof r.currency === "string" && r.currency ? r.currency.toUpperCase() : "INR",
+    status: typeof r.status === "string" && r.status ? r.status.toLowerCase() : "created",
+    method: typeof r.method === "string" && r.method ? r.method : undefined,
+    paidAt: typeof r.paidAt === "string" && r.paidAt ? r.paidAt : undefined,
+    planStartedAt:
+      typeof r.planStartedAt === "string" && r.planStartedAt ? r.planStartedAt : undefined,
+    planValidTill:
+      typeof r.planValidTill === "string" && r.planValidTill ? r.planValidTill : undefined,
+    failureReason:
+      typeof r.failureReason === "string" && r.failureReason ? r.failureReason : undefined,
+    createdAt: typeof r.createdAt === "string" && r.createdAt ? r.createdAt : undefined,
+  };
+}
+
+function normalizeUserPaymentSummary(
+  raw: unknown,
+  payments: UserPaymentRecord[]
+): UserPaymentSummary {
+  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+    const s = raw as Record<string, unknown>;
+    const totalAmountPaid = Number(s.totalAmountPaid ?? 0);
+    const totalAmountPaidINR = Number(
+      s.totalAmountPaidINR ?? (Number.isFinite(totalAmountPaid) ? totalAmountPaid / 100 : 0)
+    );
+    const lastPayment = normalizeUserPayment(s.lastPayment, 0);
+    return {
+      totalPayments: Number(s.totalPayments ?? payments.length),
+      paidCount: Number(s.paidCount ?? 0),
+      failedCount: Number(s.failedCount ?? 0),
+      totalAmountPaid: Number.isFinite(totalAmountPaid) ? totalAmountPaid : 0,
+      totalAmountPaidINR: Number.isFinite(totalAmountPaidINR) ? totalAmountPaidINR : 0,
+      lastPayment: lastPayment || payments[0] || null,
+    };
+  }
+
+  const paid = payments.filter((p) => p.status === "paid" || p.status === "captured");
+  const failed = payments.filter((p) => p.status === "failed");
+  const totalAmountPaid = paid.reduce((sum, p) => sum + (p.amount || 0), 0);
+  return {
+    totalPayments: payments.length,
+    paidCount: paid.length,
+    failedCount: failed.length,
+    totalAmountPaid,
+    totalAmountPaidINR: Math.round((totalAmountPaid / 100) * 100) / 100,
+    lastPayment: payments[0] || null,
+  };
+}
+
 function normalizeUser(
   raw: Record<string, unknown> | null,
   fallback: { email: string; name?: string; companyName?: string }
@@ -276,6 +424,26 @@ function normalizeUser(
     planValidTill
   );
 
+  const payments = Array.isArray(raw?.payments)
+    ? raw.payments
+        .map(normalizeUserPayment)
+        .filter((p): p is UserPaymentRecord => p !== null)
+    : [];
+  const paymentSummary =
+    raw?.paymentSummary !== undefined || payments.length > 0
+      ? normalizeUserPaymentSummary(raw?.paymentSummary, payments)
+      : undefined;
+
+  const pickOptStr = (key: string): string | undefined => {
+    const v = raw?.[key];
+    return typeof v === "string" && v.trim() ? v.trim() : undefined;
+  };
+  const pickOptNum = (key: string): number | undefined => {
+    const v = raw?.[key];
+    if (typeof v === "number" && Number.isFinite(v)) return v;
+    return undefined;
+  };
+
   return {
     id:
       (typeof raw?._id === "string" && raw._id) ||
@@ -287,12 +455,31 @@ function normalizeUser(
     role: rawRoleStr || "owner",
     isSuperAdmin: isSuper || email === SUPER_ADMIN_EMAIL || undefined,
     isProtected: isProtected || email === SUPER_ADMIN_EMAIL || undefined,
+    isActive: typeof raw?.isActive === "boolean" ? raw.isActive : undefined,
+    organizationId: pickOptStr("organizationId") || pickOptStr("orgId"),
     approvalStatus: rawApproval,
+    approvedAt: pickOptStr("approvedAt"),
+    approvedBy: pickOptStr("approvedBy"),
+    lastLoginAt: pickOptStr("lastLoginAt"),
     plan,
     subscriptionStatus,
     planStartedAt,
     planValidTill,
     hasActiveSubscription,
+    razorpayCustomerId: pickOptStr("razorpayCustomerId"),
+    razorpayOrderId: pickOptStr("razorpayOrderId"),
+    razorpayPaymentId: pickOptStr("razorpayPaymentId"),
+    isWarmup: typeof raw?.isWarmup === "boolean" ? raw.isWarmup : undefined,
+    warmupDays: pickOptNum("warmupDays"),
+    warmupDailyLimit: pickOptNum("warmupDailyLimit"),
+    warmupEndsAt:
+      typeof raw?.warmupEndsAt === "string" && raw.warmupEndsAt.trim()
+        ? raw.warmupEndsAt.trim()
+        : raw?.warmupEndsAt === null
+          ? null
+          : undefined,
+    paymentSummary,
+    payments: payments.length > 0 ? payments : Array.isArray(raw?.payments) ? [] : undefined,
     defaultSenderName:
       (typeof raw?.defaultSenderName === "string" && raw.defaultSenderName.trim()) ||
       companyName,
@@ -301,6 +488,7 @@ function normalizeUser(
       email,
     createdAt:
       typeof raw?.createdAt === "string" ? raw.createdAt : new Date().toISOString(),
+    updatedAt: pickOptStr("updatedAt"),
   };
 }
 
@@ -621,7 +809,64 @@ export async function logoutUser(): Promise<void> {
 
 export interface RegisteredUsersResult {
   users: AuthUser[];
+  summary: AdminUsersSummary;
   storageMode: "api" | "local";
+}
+
+function buildAdminSummary(
+  users: AuthUser[],
+  rawSummary?: unknown
+): AdminUsersSummary {
+  if (rawSummary && typeof rawSummary === "object" && !Array.isArray(rawSummary)) {
+    const s = rawSummary as Record<string, unknown>;
+    const totalRevenuePaise = Number(s.totalRevenuePaise ?? 0);
+    const totalRevenueINR = Number(
+      s.totalRevenueINR ?? (Number.isFinite(totalRevenuePaise) ? totalRevenuePaise / 100 : 0)
+    );
+    return {
+      totalUsers: Number(s.totalUsers ?? users.length),
+      pendingApproval: Number(s.pendingApproval ?? 0),
+      approvedUsers: Number(s.approvedUsers ?? 0),
+      rejectedUsers: Number(s.rejectedUsers ?? 0),
+      activeSubscriptions: Number(s.activeSubscriptions ?? 0),
+      expiredSubscriptions: Number(s.expiredSubscriptions ?? 0),
+      totalRevenuePaise: Number.isFinite(totalRevenuePaise) ? totalRevenuePaise : 0,
+      totalRevenueINR: Number.isFinite(totalRevenueINR) ? totalRevenueINR : 0,
+    };
+  }
+
+  let pendingApproval = 0;
+  let approvedUsers = 0;
+  let rejectedUsers = 0;
+  let activeSubscriptions = 0;
+  let expiredSubscriptions = 0;
+  let totalRevenuePaise = 0;
+
+  for (const u of users) {
+    const st = (u.approvalStatus || "approved").toLowerCase();
+    if (st === "pending") pendingApproval += 1;
+    else if (st === "rejected") rejectedUsers += 1;
+    else approvedUsers += 1;
+
+    if (!isProtectedSuperAdmin(u)) {
+      if (u.hasActiveSubscription) activeSubscriptions += 1;
+      else if (u.planValidTill || u.subscriptionStatus === "expired") {
+        expiredSubscriptions += 1;
+      }
+    }
+    totalRevenuePaise += u.paymentSummary?.totalAmountPaid || 0;
+  }
+
+  return {
+    totalUsers: users.length,
+    pendingApproval,
+    approvedUsers,
+    rejectedUsers,
+    activeSubscriptions,
+    expiredSubscriptions,
+    totalRevenuePaise,
+    totalRevenueINR: Math.round((totalRevenuePaise / 100) * 100) / 100,
+  };
 }
 
 function stripPassword(record: MockUserRecord): AuthUser {
@@ -672,13 +917,18 @@ function getLocalRegisteredUsers(): AuthUser[] {
 export async function getRegisteredUsers(): Promise<RegisteredUsersResult> {
   if (USE_MOCK) {
     await waitMock(220);
-    return { users: getLocalRegisteredUsers(), storageMode: "local" };
+    const localUsers = getLocalRegisteredUsers();
+    return {
+      users: localUsers,
+      summary: buildAdminSummary(localUsers),
+      storageMode: "local",
+    };
   }
 
   const endpoints = [
+    "/api/v1/admin/users",
     "/api/v1/auth/users",
     "/api/v1/users",
-    "/api/v1/admin/users",
   ];
 
   let lastError: string | null = null;
@@ -691,7 +941,11 @@ export async function getRegisteredUsers(): Promise<RegisteredUsersResult> {
           typeof raw.email === "string" ? raw.email.trim().toLowerCase() : "";
         return normalizeUser(raw, { email });
       });
-      return { users, storageMode: "api" };
+      return {
+        users,
+        summary: buildAdminSummary(users, res.data.summary),
+        storageMode: "api",
+      };
     }
     if (res.status === 404 || res.status === 405) {
       continue;
@@ -704,7 +958,12 @@ export async function getRegisteredUsers(): Promise<RegisteredUsersResult> {
     throw new Error(lastError);
   }
 
-  return { users: getLocalRegisteredUsers(), storageMode: "local" };
+  const localUsers = getLocalRegisteredUsers();
+  return {
+    users: localUsers,
+    summary: buildAdminSummary(localUsers),
+    storageMode: "local",
+  };
 }
 
 export async function updateUserApprovalStatus(

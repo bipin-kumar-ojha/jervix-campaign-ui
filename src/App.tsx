@@ -18,6 +18,7 @@ import HistoryPage from "./pages/HistoryPage";
 import SettingsPage from "./pages/SettingsPage";
 import RegisteredUsersPage from "./pages/RegisteredUsersPage";
 import ActivityLogsPage from "./pages/ActivityLogsPage";
+import AdminPaymentsPage from "./pages/AdminPaymentsPage";
 import UnsubscribePage from "./pages/UnsubscribePage";
 import { getPostAuthRoute } from "./services/authApi";
 import { SUBSCRIPTION_REQUIRED_EVENT } from "./services/httpClient";
@@ -40,7 +41,7 @@ function SubscriptionRedirectListener() {
       const customEvent = event as CustomEvent<{ message?: string }>;
       const notice =
         customEvent.detail?.message ||
-        "Your JervixMail Pro subscription (₹499/month) is required to send campaigns or test emails.";
+        "Your JervixMail Pro subscription (₹499/month + 18% GST) is required to send campaigns or test emails.";
 
       void refreshProfile().finally(() => {
         if (location.pathname !== "/billing") {
@@ -97,6 +98,7 @@ export default function App() {
             <Route path="/history" element={<HistoryPage />} />
             <Route path="/users" element={<RegisteredUsersPage />} />
             <Route path="/activity-logs" element={<ActivityLogsPage />} />
+            <Route path="/admin/payments" element={<AdminPaymentsPage />} />
             <Route path="/plan" element={<PlanBillingPage />} />
             <Route path="/billing/history" element={<Navigate to="/plan" replace />} />
             <Route path="/settings" element={<SettingsPage />} />

@@ -170,7 +170,7 @@ export async function apiRequest(
     const code = typeof data?.code === "string" ? data.code : "";
     const message = extractApiError(
       data,
-      "Active JervixMail Pro subscription (₹499/month) is required to continue."
+      "Active JervixMail Pro subscription (₹499/month + 18% GST) is required to continue."
     );
     if (!code || code === "SUBSCRIPTION_REQUIRED") {
       notifySubscriptionRequired(message);

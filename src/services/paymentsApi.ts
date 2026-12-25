@@ -1,12 +1,41 @@
 import { apiRequest, USE_MOCK, waitMock } from "./httpClient";
 import type { RazorpaySuccessResponse } from "../utils/loadRazorpay";
 
+export const PRO_BASE_AMOUNT_PAISE = 49900;
+export const PRO_GST_RATE_PERCENT = 18;
+export const PRO_GST_AMOUNT_PAISE = 8982;
+export const PRO_TOTAL_AMOUNT_PAISE = 58882;
+
+export interface PaymentPricingBreakdown {
+  baseAmount: number;
+  baseAmountINR: number;
+  gstRatePercent: number;
+  gstAmount: number;
+  gstAmountINR: number;
+  totalAmount: number;
+  totalAmountINR: number;
+}
+
+export const DEFAULT_PRO_PRICING: PaymentPricingBreakdown = {
+  baseAmount: PRO_BASE_AMOUNT_PAISE,
+  baseAmountINR: 499,
+  gstRatePercent: PRO_GST_RATE_PERCENT,
+  gstAmount: PRO_GST_AMOUNT_PAISE,
+  gstAmountINR: 89.82,
+  totalAmount: PRO_TOTAL_AMOUNT_PAISE,
+  totalAmountINR: 588.82,
+};
+
 export interface CreateOrderResponse {
   orderId: string;
   amount: number;
   currency: string;
   keyId: string;
   plan?: string;
+  baseAmount?: number;
+  gstRatePercent?: number;
+  gstAmount?: number;
+  pricing?: PaymentPricingBreakdown;
 }
 
 export interface VerifyPaymentResponse {
@@ -34,6 +63,10 @@ export interface PaymentHistoryRecord {
   paymentId?: string;
   plan: string;
   amountPaise: number;
+  baseAmount?: number;
+  gstRatePercent?: number;
+  gstAmount?: number;
+  pricing?: PaymentPricingBreakdown;
   currency: string;
   status: PaymentRecordStatus;
   method?: string;
@@ -119,12 +152,47 @@ function normalizePaymentRecord(
 
   const amountRupeesRaw = raw.amountInRupees ?? raw.amountRupees;
   const rawAmount = Number(raw.amount ?? 0);
-  let amountPaise = 49900;
+  let amountPaise = PRO_TOTAL_AMOUNT_PAISE;
   if (amountRupeesRaw !== undefined && Number.isFinite(Number(amountRupeesRaw))) {
     amountPaise = Math.round(Number(amountRupeesRaw) * 100);
   } else if (Number.isFinite(rawAmount) && rawAmount > 0) {
     amountPaise = rawAmount >= 10000 ? rawAmount : Math.round(rawAmount * 100);
   }
+
+  const rawPricing =
+    raw.pricing && typeof raw.pricing === "object" && !Array.isArray(raw.pricing)
+      ? (raw.pricing as Record<string, unknown>)
+      : null;
+
+  const rawBase = Number(raw.baseAmount ?? rawPricing?.baseAmount ?? NaN);
+  const rawGst = Number(raw.gstAmount ?? rawPricing?.gstAmount ?? NaN);
+  const rawGstRate = Number(raw.gstRatePercent ?? rawPricing?.gstRatePercent ?? NaN);
+
+  const gstAmount = Number.isFinite(rawGst)
+    ? Math.max(0, rawGst)
+    : amountPaise === PRO_BASE_AMOUNT_PAISE
+      ? 0
+      : amountPaise === PRO_TOTAL_AMOUNT_PAISE
+        ? PRO_GST_AMOUNT_PAISE
+        : 0;
+  const gstRatePercent = Number.isFinite(rawGstRate)
+    ? Math.max(0, rawGstRate)
+    : gstAmount > 0
+      ? PRO_GST_RATE_PERCENT
+      : 0;
+  const baseAmount = Number.isFinite(rawBase) && rawBase > 0
+    ? rawBase
+    : Math.max(0, amountPaise - gstAmount);
+
+  const pricing: PaymentPricingBreakdown = {
+    baseAmount,
+    baseAmountINR: Number(rawPricing?.baseAmountINR ?? baseAmount / 100),
+    gstRatePercent,
+    gstAmount,
+    gstAmountINR: Number(rawPricing?.gstAmountINR ?? gstAmount / 100),
+    totalAmount: Number(rawPricing?.totalAmount ?? amountPaise),
+    totalAmountINR: Number(rawPricing?.totalAmountINR ?? amountPaise / 100),
+  };
 
   return {
     id:
@@ -138,6 +206,10 @@ function normalizePaymentRecord(
       (typeof raw.planCode === "string" && raw.planCode.trim()) ||
       "pro_499",
     amountPaise,
+    baseAmount,
+    gstRatePercent,
+    gstAmount,
+    pricing,
     currency:
       (typeof raw.currency === "string" && raw.currency.trim().toUpperCase()) ||
       "INR",
@@ -174,10 +246,10 @@ function normalizePaymentRecord(
 }
 
 export function formatPaymentAmount(amountPaise: number, currency = "INR"): string {
-  const value = amountPaise / 100;
+  const value = (Number.isFinite(amountPaise) ? amountPaise : 0) / 100;
   if (currency.toUpperCase() === "INR") {
     return `₹${value.toLocaleString("en-IN", {
-      minimumFractionDigits: Number.isInteger(value) ? 0 : 2,
+      minimumFractionDigits: 2,
       maximumFractionDigits: 2,
     })}`;
   }
@@ -195,7 +267,11 @@ export async function createSubscriptionOrder(): Promise<CreateOrderResponse> {
     await waitMock(350);
     return {
       orderId: `order_mock_${Date.now()}`,
-      amount: 49900,
+      amount: PRO_TOTAL_AMOUNT_PAISE,
+      baseAmount: PRO_BASE_AMOUNT_PAISE,
+      gstRatePercent: PRO_GST_RATE_PERCENT,
+      gstAmount: PRO_GST_AMOUNT_PAISE,
+      pricing: DEFAULT_PRO_PRICING,
       currency: "INR",
       keyId: "rzp_test_mock",
       plan: "pro_499",
@@ -223,11 +299,30 @@ export async function createSubscriptionOrder(): Promise<CreateOrderResponse> {
     (typeof body.key === "string" && body.key) ||
     (typeof res.data.keyId === "string" && res.data.keyId) ||
     "";
-  const amount = Number(body.amount ?? res.data.amount ?? 49900);
+  const rawAmt = Number(body.amount ?? res.data.amount ?? PRO_TOTAL_AMOUNT_PAISE);
+  const amount = Number.isFinite(rawAmt) && rawAmt > 0 ? rawAmt : PRO_TOTAL_AMOUNT_PAISE;
   const currency =
     (typeof body.currency === "string" && body.currency) ||
     (typeof res.data.currency === "string" && res.data.currency) ||
     "INR";
+
+  const rawPricing =
+    (body.pricing && typeof body.pricing === "object" && !Array.isArray(body.pricing)
+      ? (body.pricing as Record<string, unknown>)
+      : null) ||
+    (res.data.pricing && typeof res.data.pricing === "object" && !Array.isArray(res.data.pricing)
+      ? (res.data.pricing as Record<string, unknown>)
+      : null);
+
+  const baseAmount = Number(
+    body.baseAmount ?? res.data.baseAmount ?? rawPricing?.baseAmount ?? PRO_BASE_AMOUNT_PAISE
+  );
+  const gstRatePercent = Number(
+    body.gstRatePercent ?? res.data.gstRatePercent ?? rawPricing?.gstRatePercent ?? PRO_GST_RATE_PERCENT
+  );
+  const gstAmount = Number(
+    body.gstAmount ?? res.data.gstAmount ?? rawPricing?.gstAmount ?? PRO_GST_AMOUNT_PAISE
+  );
 
   if (!orderId || !keyId) {
     throw new Error("Payment order response is missing Razorpay orderId or keyId.");
@@ -235,7 +330,19 @@ export async function createSubscriptionOrder(): Promise<CreateOrderResponse> {
 
   return {
     orderId,
-    amount: Number.isFinite(amount) && amount > 0 ? amount : 49900,
+    amount,
+    baseAmount,
+    gstRatePercent,
+    gstAmount,
+    pricing: {
+      baseAmount,
+      baseAmountINR: Number(rawPricing?.baseAmountINR ?? baseAmount / 100),
+      gstRatePercent,
+      gstAmount,
+      gstAmountINR: Number(rawPricing?.gstAmountINR ?? gstAmount / 100),
+      totalAmount: Number(rawPricing?.totalAmount ?? amount),
+      totalAmountINR: Number(rawPricing?.totalAmountINR ?? amount / 100),
+    },
     currency,
     keyId,
     plan: typeof body.plan === "string" ? body.plan : "pro_499",
@@ -254,7 +361,11 @@ export async function verifySubscriptionPayment(
       orderId: payload.razorpay_order_id,
       paymentId: payload.razorpay_payment_id,
       plan: "pro_499",
-      amountPaise: 49900,
+      amountPaise: PRO_TOTAL_AMOUNT_PAISE,
+      baseAmount: PRO_BASE_AMOUNT_PAISE,
+      gstRatePercent: PRO_GST_RATE_PERCENT,
+      gstAmount: PRO_GST_AMOUNT_PAISE,
+      pricing: DEFAULT_PRO_PRICING,
       currency: "INR",
       status: "paid",
       method: "UPI",
@@ -360,4 +471,500 @@ export async function getPaymentHistory(): Promise<PaymentHistoryResult> {
   }
 
   return { payments: [], storageMode: "unavailable" };
+}
+
+/* ---------- Customer Payment Reconciliation ---------- */
+
+export interface ReconcilePaymentResponse {
+  success: boolean;
+  outcome: "captured" | "authorized" | "failed" | "refunded" | "pending" | string;
+  message: string;
+  orderId?: string;
+  paymentId?: string;
+  status?: string;
+  hasActiveSubscription?: boolean;
+}
+
+export async function reconcileOwnPayment(
+  orderId?: string
+): Promise<ReconcilePaymentResponse> {
+  if (USE_MOCK) {
+    await waitMock(350);
+    return {
+      success: true,
+      outcome: "pending",
+      message: "Demo mode: no live Razorpay order to reconcile.",
+      orderId,
+    };
+  }
+
+  const body = orderId ? JSON.stringify({ orderId }) : JSON.stringify({});
+  const res = await apiRequest("/api/v1/payments/reconcile", {
+    method: "POST",
+    body,
+  });
+
+  if (!res.ok) {
+    if (res.status === 404 || res.status === 405) {
+      return {
+        success: false,
+        outcome: "pending",
+        message: "Payment reconcile endpoint is not available yet.",
+      };
+    }
+    throw new Error(
+      res.errorMessage || "Unable to verify payment status with Razorpay."
+    );
+  }
+
+  const d = unwrapPayload(res.data);
+  const outcome =
+    (typeof d.outcome === "string" && d.outcome.toLowerCase()) ||
+    (typeof res.data.outcome === "string" && res.data.outcome.toLowerCase()) ||
+    (typeof d.status === "string" && d.status.toLowerCase()) ||
+    "pending";
+
+  return {
+    success: res.data.success !== false,
+    outcome,
+    message:
+      (typeof res.data.message === "string" && res.data.message.trim()) ||
+      (typeof d.message === "string" && d.message.trim()) ||
+      `Payment status: ${outcome}`,
+    orderId: typeof d.orderId === "string" ? d.orderId : orderId,
+    paymentId: typeof d.paymentId === "string" ? d.paymentId : undefined,
+    status: typeof d.status === "string" ? d.status : outcome,
+    hasActiveSubscription:
+      typeof d.hasActiveSubscription === "boolean"
+        ? d.hasActiveSubscription
+        : typeof res.data.hasActiveSubscription === "boolean"
+          ? res.data.hasActiveSubscription
+          : undefined,
+  };
+}
+
+/* ---------- Super Admin Payment Ledger & Forensics ---------- */
+
+export type AdminPaymentStatusFilter =
+  | "all"
+  | "created"
+  | "pending"
+  | "authorized"
+  | "paid"
+  | "captured"
+  | "failed"
+  | "refunded"
+  | "disputed";
+
+export interface AdminPaymentsFilters {
+  status?: AdminPaymentStatusFilter;
+  flagged?: boolean;
+  userId?: string;
+  orderId?: string;
+  paymentId?: string;
+  search?: string;
+  startDate?: string;
+  endDate?: string;
+  page?: number;
+  limit?: number;
+}
+
+export interface AdminPaymentUserInfo {
+  id?: string;
+  name?: string;
+  email?: string;
+  companyName?: string;
+}
+
+export interface AdminPaymentRow {
+  id: string;
+  orderId: string;
+  paymentId?: string;
+  receipt?: string;
+  user?: AdminPaymentUserInfo | null;
+  userId?: string;
+  plan: string;
+  amount: number;
+  baseAmount: number;
+  gstRatePercent: number;
+  gstAmount: number;
+  currency: string;
+  status: string;
+  method?: string;
+  vpa?: string;
+  bank?: string;
+  wallet?: string;
+  cardNetwork?: string;
+  cardLast4?: string;
+  fee?: number;
+  tax?: number;
+  isFlagged: boolean;
+  disputed: boolean;
+  securityFlags: string[];
+  failureReason?: string;
+  planStartedAt?: string;
+  planValidTill?: string;
+  paidAt?: string;
+  createdAt: string;
+}
+
+export interface AdminPaymentsSummary {
+  totalOrders: number;
+  paid: number;
+  authorized: number;
+  failed: number;
+  refunded: number;
+  disputed: number;
+  flagged: number;
+  revenuePaise: number;
+  revenueINR: number;
+  baseRevenuePaise: number;
+  baseRevenueINR: number;
+  gstCollectedPaise: number;
+  gstCollectedINR: number;
+  refundedPaise: number;
+  refundedINR: number;
+}
+
+export interface AdminPaymentsResponse {
+  success: boolean;
+  payments: AdminPaymentRow[];
+  summary: AdminPaymentsSummary;
+  pagination: {
+    page: number;
+    limit: number;
+    total: number;
+    totalPages: number;
+  };
+}
+
+export interface PaymentAuditEvent {
+  id: string;
+  orderId?: string;
+  paymentId?: string;
+  severity: "info" | "warning" | "error" | "critical" | string;
+  source: string;
+  eventType: string;
+  message: string;
+  ip?: string;
+  userAgent?: string;
+  webhookEventId?: string;
+  payload?: Record<string, unknown> | null;
+  createdAt: string;
+}
+
+function normalizeAdminPaymentRow(
+  raw: Record<string, unknown>,
+  idx: number
+): AdminPaymentRow {
+  const orderId =
+    (typeof raw.orderId === "string" && raw.orderId) ||
+    (typeof raw.razorpayOrderId === "string" && raw.razorpayOrderId) ||
+    `order-${idx}`;
+  const rawPricing =
+    raw.pricing && typeof raw.pricing === "object" && !Array.isArray(raw.pricing)
+      ? (raw.pricing as Record<string, unknown>)
+      : null;
+
+  const amount = Number(raw.amount ?? 0);
+  const rawGst = Number(raw.gstAmount ?? rawPricing?.gstAmount ?? NaN);
+  const rawGstRate = Number(raw.gstRatePercent ?? rawPricing?.gstRatePercent ?? NaN);
+  const rawBase = Number(raw.baseAmount ?? rawPricing?.baseAmount ?? NaN);
+
+  const gstAmount = Number.isFinite(rawGst)
+    ? Math.max(0, rawGst)
+    : amount === PRO_TOTAL_AMOUNT_PAISE
+      ? PRO_GST_AMOUNT_PAISE
+      : 0;
+  const gstRatePercent = Number.isFinite(rawGstRate)
+    ? Math.max(0, rawGstRate)
+    : gstAmount > 0
+      ? PRO_GST_RATE_PERCENT
+      : 0;
+  const baseAmount =
+    Number.isFinite(rawBase) && rawBase > 0
+      ? rawBase
+      : Math.max(0, amount - gstAmount);
+
+  const userObj =
+    raw.user && typeof raw.user === "object" && !Array.isArray(raw.user)
+      ? (raw.user as Record<string, unknown>)
+      : null;
+
+  const securityFlags = Array.isArray(raw.securityFlags)
+    ? raw.securityFlags.filter((f): f is string => typeof f === "string" && Boolean(f.trim()))
+    : [];
+
+  return {
+    id:
+      (typeof raw.id === "string" && raw.id) ||
+      (typeof raw._id === "string" && raw._id) ||
+      orderId,
+    orderId,
+    paymentId:
+      (typeof raw.paymentId === "string" && raw.paymentId) ||
+      (typeof raw.razorpayPaymentId === "string" && raw.razorpayPaymentId) ||
+      undefined,
+    receipt: typeof raw.receipt === "string" ? raw.receipt : undefined,
+    user: userObj
+      ? {
+          id:
+            (typeof userObj.id === "string" && userObj.id) ||
+            (typeof userObj._id === "string" && userObj._id) ||
+            undefined,
+          name: typeof userObj.name === "string" ? userObj.name : undefined,
+          email: typeof userObj.email === "string" ? userObj.email : undefined,
+          companyName:
+            (typeof userObj.companyName === "string" && userObj.companyName) ||
+            (typeof userObj.organizationName === "string" && userObj.organizationName) ||
+            undefined,
+        }
+      : {
+          name: typeof raw.userName === "string" ? raw.userName : undefined,
+          email: typeof raw.userEmail === "string" ? raw.userEmail : undefined,
+          companyName:
+            typeof raw.companyName === "string" ? raw.companyName : undefined,
+        },
+    userId:
+      (typeof raw.userId === "string" && raw.userId) ||
+      (typeof raw.user === "string" && raw.user) ||
+      undefined,
+    plan: typeof raw.plan === "string" && raw.plan ? raw.plan : "pro_499",
+    amount: Number.isFinite(amount) ? amount : 0,
+    baseAmount,
+    gstRatePercent,
+    gstAmount,
+    currency:
+      typeof raw.currency === "string" && raw.currency
+        ? raw.currency.toUpperCase()
+        : "INR",
+    status:
+      typeof raw.status === "string" && raw.status
+        ? raw.status.toLowerCase()
+        : "created",
+    method: typeof raw.method === "string" ? raw.method : undefined,
+    vpa: typeof raw.vpa === "string" ? raw.vpa : undefined,
+    bank: typeof raw.bank === "string" ? raw.bank : undefined,
+    wallet: typeof raw.wallet === "string" ? raw.wallet : undefined,
+    cardNetwork: typeof raw.cardNetwork === "string" ? raw.cardNetwork : undefined,
+    cardLast4: typeof raw.cardLast4 === "string" ? raw.cardLast4 : undefined,
+    fee: typeof raw.fee === "number" && Number.isFinite(raw.fee) ? raw.fee : undefined,
+    tax: typeof raw.tax === "number" && Number.isFinite(raw.tax) ? raw.tax : undefined,
+    isFlagged: Boolean(raw.isFlagged) || securityFlags.length > 0,
+    disputed: Boolean(raw.disputed) || raw.status === "disputed",
+    securityFlags,
+    failureReason:
+      (typeof raw.failureReason === "string" && raw.failureReason) ||
+      (typeof raw.errorDescription === "string" && raw.errorDescription) ||
+      undefined,
+    planStartedAt:
+      typeof raw.planStartedAt === "string" ? raw.planStartedAt : undefined,
+    planValidTill:
+      typeof raw.planValidTill === "string" ? raw.planValidTill : undefined,
+    paidAt: typeof raw.paidAt === "string" ? raw.paidAt : undefined,
+    createdAt:
+      typeof raw.createdAt === "string" ? raw.createdAt : new Date().toISOString(),
+  };
+}
+
+const EMPTY_ADMIN_SUMMARY: AdminPaymentsSummary = {
+  totalOrders: 0,
+  paid: 0,
+  authorized: 0,
+  failed: 0,
+  refunded: 0,
+  disputed: 0,
+  flagged: 0,
+  revenuePaise: 0,
+  revenueINR: 0,
+  baseRevenuePaise: 0,
+  baseRevenueINR: 0,
+  gstCollectedPaise: 0,
+  gstCollectedINR: 0,
+  refundedPaise: 0,
+  refundedINR: 0,
+};
+
+export async function getAdminPayments(
+  filters: AdminPaymentsFilters = {}
+): Promise<AdminPaymentsResponse> {
+  if (USE_MOCK) {
+    await waitMock(220);
+    return {
+      success: true,
+      payments: [],
+      summary: EMPTY_ADMIN_SUMMARY,
+      pagination: { page: 1, limit: filters.limit || 25, total: 0, totalPages: 1 },
+    };
+  }
+
+  const params = new URLSearchParams();
+  if (filters.status && filters.status !== "all") params.set("status", filters.status);
+  if (filters.flagged === true) params.set("flagged", "true");
+  if (filters.userId?.trim()) params.set("userId", filters.userId.trim());
+  if (filters.orderId?.trim()) params.set("orderId", filters.orderId.trim());
+  if (filters.paymentId?.trim()) params.set("paymentId", filters.paymentId.trim());
+  if (filters.search?.trim()) params.set("search", filters.search.trim());
+  if (filters.startDate?.trim()) params.set("startDate", filters.startDate.trim());
+  if (filters.endDate?.trim()) params.set("endDate", filters.endDate.trim());
+  params.set("page", String(filters.page || 1));
+  params.set("limit", String(filters.limit || 25));
+
+  const res = await apiRequest(`/api/v1/admin/payments?${params.toString()}`, {
+    method: "GET",
+  });
+
+  if (!res.ok) {
+    throw new Error(
+      res.errorMessage || `Unable to load payment ledger (${res.status}).`
+    );
+  }
+
+  const payments = extractPaymentArray(res.data).map(normalizeAdminPaymentRow);
+  const s =
+    res.data.summary && typeof res.data.summary === "object"
+      ? (res.data.summary as Record<string, unknown>)
+      : {};
+  const revenuePaise = Number(s.revenuePaise ?? s.totalRevenuePaise ?? 0);
+  const baseRevenuePaise = Number(s.baseRevenuePaise ?? 0);
+  const gstCollectedPaise = Number(s.gstCollectedPaise ?? 0);
+  const refundedPaise = Number(s.refundedPaise ?? 0);
+
+  const summary: AdminPaymentsSummary = {
+    totalOrders: Number(s.totalOrders ?? payments.length),
+    paid: Number(s.paid ?? s.paidCount ?? 0),
+    authorized: Number(s.authorized ?? s.authorizedCount ?? 0),
+    failed: Number(s.failed ?? s.failedCount ?? 0),
+    refunded: Number(s.refunded ?? s.refundedCount ?? 0),
+    disputed: Number(s.disputed ?? s.disputedCount ?? 0),
+    flagged: Number(s.flagged ?? s.flaggedCount ?? 0),
+    revenuePaise,
+    revenueINR: Number(s.revenueINR ?? revenuePaise / 100),
+    baseRevenuePaise,
+    baseRevenueINR: Number(s.baseRevenueINR ?? baseRevenuePaise / 100),
+    gstCollectedPaise,
+    gstCollectedINR: Number(s.gstCollectedINR ?? gstCollectedPaise / 100),
+    refundedPaise,
+    refundedINR: Number(s.refundedINR ?? refundedPaise / 100),
+  };
+
+  const p =
+    res.data.pagination && typeof res.data.pagination === "object"
+      ? (res.data.pagination as Record<string, unknown>)
+      : {};
+  const page = Math.max(1, Number(p.page ?? filters.page ?? 1));
+  const limit = Math.max(1, Number(p.limit ?? filters.limit ?? 25));
+  const total = Math.max(0, Number(p.total ?? payments.length));
+  const totalPages = Math.max(1, Number(p.totalPages ?? Math.ceil(total / limit)));
+
+  return {
+    success: true,
+    payments,
+    summary,
+    pagination: { page, limit, total, totalPages },
+  };
+}
+
+export async function getAdminPaymentEvents(
+  orderId: string
+): Promise<PaymentAuditEvent[]> {
+  if (USE_MOCK) {
+    await waitMock(180);
+    return [];
+  }
+
+  const res = await apiRequest(
+    `/api/v1/admin/payments/${encodeURIComponent(orderId)}/events`,
+    { method: "GET" }
+  );
+
+  if (!res.ok) {
+    throw new Error(
+      res.errorMessage || `Unable to load payment timeline (${res.status}).`
+    );
+  }
+
+  const list =
+    (Array.isArray(res.data.events) && res.data.events) ||
+    (Array.isArray(res.data.data) && res.data.data) ||
+    [];
+
+  return list
+    .filter(
+      (item): item is Record<string, unknown> =>
+        Boolean(item) && typeof item === "object" && !Array.isArray(item)
+    )
+    .map((ev, idx) => ({
+      id:
+        (typeof ev.id === "string" && ev.id) ||
+        (typeof ev._id === "string" && ev._id) ||
+        `evt-${idx}`,
+      orderId: typeof ev.orderId === "string" ? ev.orderId : orderId,
+      paymentId: typeof ev.paymentId === "string" ? ev.paymentId : undefined,
+      severity:
+        typeof ev.severity === "string" && ev.severity
+          ? ev.severity.toLowerCase()
+          : "info",
+      source: typeof ev.source === "string" ? ev.source : "system",
+      eventType: typeof ev.eventType === "string" ? ev.eventType : "EVENT",
+      message: typeof ev.message === "string" ? ev.message : "",
+      ip: typeof ev.ip === "string" ? ev.ip : undefined,
+      userAgent: typeof ev.userAgent === "string" ? ev.userAgent : undefined,
+      webhookEventId:
+        typeof ev.webhookEventId === "string" ? ev.webhookEventId : undefined,
+      payload:
+        ev.payload && typeof ev.payload === "object" && !Array.isArray(ev.payload)
+          ? (ev.payload as Record<string, unknown>)
+          : null,
+      createdAt:
+        typeof ev.createdAt === "string" ? ev.createdAt : new Date().toISOString(),
+    }));
+}
+
+export async function reconcileAdminPayment(
+  orderId: string
+): Promise<ReconcilePaymentResponse> {
+  if (USE_MOCK) {
+    await waitMock(280);
+    return {
+      success: true,
+      outcome: "pending",
+      message: "Demo mode: reconcile skipped.",
+      orderId,
+    };
+  }
+
+  const res = await apiRequest(
+    `/api/v1/admin/payments/${encodeURIComponent(orderId)}/reconcile`,
+    { method: "POST" }
+  );
+
+  if (!res.ok) {
+    throw new Error(
+      res.errorMessage || `Unable to reconcile order (${res.status}).`
+    );
+  }
+
+  const d = unwrapPayload(res.data);
+  const outcome =
+    (typeof d.outcome === "string" && d.outcome.toLowerCase()) ||
+    (typeof res.data.outcome === "string" && res.data.outcome.toLowerCase()) ||
+    (typeof d.status === "string" && d.status.toLowerCase()) ||
+    "pending";
+
+  return {
+    success: res.data.success !== false,
+    outcome,
+    message:
+      (typeof res.data.message === "string" && res.data.message.trim()) ||
+      (typeof d.message === "string" && d.message.trim()) ||
+      `Reconciled status: ${outcome}`,
+    orderId: typeof d.orderId === "string" ? d.orderId : orderId,
+    paymentId: typeof d.paymentId === "string" ? d.paymentId : undefined,
+    status: typeof d.status === "string" ? d.status : outcome,
+    hasActiveSubscription:
+      typeof d.hasActiveSubscription === "boolean"
+        ? d.hasActiveSubscription
+        : undefined,
+  };
 }

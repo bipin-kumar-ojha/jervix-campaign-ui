@@ -139,7 +139,7 @@ export default function AccountPendingPage() {
                 <span className="auth-pending-step__icon">
                   <MailCheck size={14} />
                 </span>
-                <span>Activate JervixMail Pro (₹499/mo) &amp; enter dashboard</span>
+                <span>Activate JervixMail Pro (₹499/mo + 18% GST) &amp; enter dashboard</span>
               </div>
             </div>
           )}

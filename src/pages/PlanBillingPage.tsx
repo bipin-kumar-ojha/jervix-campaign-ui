@@ -25,6 +25,7 @@ import {
   formatPaymentAmount,
   formatPlanName,
   getPaymentHistory,
+  reconcileOwnPayment,
   verifySubscriptionPayment,
   type PaymentHistoryRecord,
 } from "../services/paymentsApi";
@@ -92,6 +93,7 @@ export default function PlanBillingPage() {
   const [refreshing, setRefreshing] = useState(false);
   const [paying, setPaying] = useState(false);
   const [verifying, setVerifying] = useState(false);
+  const [reconciling, setReconciling] = useState(false);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<PaymentFilter>("all");
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -191,7 +193,10 @@ export default function PlanBillingPage() {
       "Order ID",
       "Payment ID",
       "Plan",
-      "Amount",
+      "Base Amount",
+      "GST Rate %",
+      "GST Amount",
+      "Total Amount",
       "Currency",
       "Status",
       "Method",
@@ -200,11 +205,16 @@ export default function PlanBillingPage() {
       "Failure Reason",
     ];
     const esc = (v: string) => `"${(v || "").replace(/"/g, '""')}"`;
-    const rows = filtered.map((p) =>
-      [
+    const rows = filtered.map((p) => {
+      const gst = p.gstAmount ?? 0;
+      const base = p.baseAmount ?? Math.max(0, p.amountPaise - gst);
+      return [
         p.orderId,
         p.paymentId || "",
         formatPlanName(p.plan),
+        (base / 100).toFixed(2),
+        String(gst > 0 ? p.gstRatePercent ?? 18 : 0),
+        (gst / 100).toFixed(2),
         (p.amountPaise / 100).toFixed(2),
         p.currency,
         p.status,
@@ -214,8 +224,8 @@ export default function PlanBillingPage() {
         p.failureReason || "",
       ]
         .map(esc)
-        .join(",")
-    );
+        .join(",");
+    });
     const csv = [header.join(","), ...rows].join("\n");
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
@@ -224,6 +234,48 @@ export default function PlanBillingPage() {
     a.download = `jervixmail-payment-history-${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
     URL.revokeObjectURL(url);
+  };
+
+  const pendingOrAuthPayment = useMemo(
+    () =>
+      payments.find((p) => {
+        const s = p.status.toLowerCase();
+        return s === "created" || s === "pending" || s === "authorized";
+      }) || null,
+    [payments]
+  );
+
+  const handleReconcileOwn = async () => {
+    if (reconciling || paying || verifying) return;
+    setReconciling(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const rec = await reconcileOwnPayment(
+        pendingOrAuthPayment?.orderId || user?.razorpayOrderId || undefined
+      );
+      if (rec.outcome === "captured") {
+        await loadData(true);
+        setNotice(rec.message || "Payment captured! Your Pro subscription is now active.");
+      } else if (rec.outcome === "failed") {
+        await loadData(true);
+        setError(rec.message || "Payment failed. Please retry checkout.");
+      } else {
+        await loadData(true);
+        setNotice(
+          rec.message ||
+            `Current payment status: ${rec.outcome}. If deducted, wait a moment and check again.`
+        );
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Unable to check payment status with Razorpay."
+      );
+    } finally {
+      setReconciling(false);
+    }
   };
 
   const handlePayOrRenew = async () => {
@@ -256,7 +308,7 @@ export default function PlanBillingPage() {
         currency: order.currency,
         order_id: order.orderId,
         name: "JervixMail",
-        description: "JervixMail Pro Plan (₹499/month)",
+        description: "JervixMail Pro — ₹499/mo + 18% GST (₹588.82)",
         image: `${window.location.origin}/assets/jervixMail-logo.png`,
         prefill: {
           name: user.name,
@@ -423,11 +475,27 @@ export default function PlanBillingPage() {
                 <strong>Free</strong>
               </div>
             ) : (
-              <div className="bp-price-stack__amount">
-                <span className="bp-cur">₹</span>
-                <strong>499</strong>
-                <span className="bp-per">/mo</span>
-              </div>
+              <>
+                <div className="bp-price-stack__amount">
+                  <span className="bp-cur">₹</span>
+                  <strong>499</strong>
+                  <span className="bp-per">/mo + 18% GST</span>
+                </div>
+                <div className="bp-price-breakdown">
+                  <div>
+                    <span>Plan Price (Pro · 30 days)</span>
+                    <b>₹499.00</b>
+                  </div>
+                  <div>
+                    <span>GST (18%)</span>
+                    <b>₹89.82</b>
+                  </div>
+                  <div className="bp-price-breakdown__total">
+                    <span>Total Payable</span>
+                    <b>₹588.82</b>
+                  </div>
+                </div>
+              </>
             )}
           </div>
 
@@ -437,7 +505,7 @@ export default function PlanBillingPage() {
                 type="button"
                 className="bp-cta-btn"
                 onClick={() => void handlePayOrRenew()}
-                disabled={paying || verifying}
+                disabled={paying || verifying || reconciling}
               >
                 <CreditCard size={16} />
                 <span>
@@ -446,10 +514,23 @@ export default function PlanBillingPage() {
                     : paying
                       ? "Opening Checkout..."
                       : hasActive
-                        ? "Renew for ₹499"
-                        : "Activate Pro — ₹499"}
+                        ? "Renew Plan — ₹588.82"
+                        : "Pay ₹588.82 (incl. 18% GST)"}
                 </span>
               </button>
+              {(!hasActive || pendingOrAuthPayment) && (
+                <button
+                  type="button"
+                  className="bp-recover-btn"
+                  onClick={() => void handleReconcileOwn()}
+                  disabled={reconciling || paying || verifying}
+                >
+                  <RefreshCw size={13} className={reconciling ? "bp-spin" : ""} />
+                  <span>
+                    {reconciling ? "Checking Razorpay..." : "Refresh Payment Status"}
+                  </span>
+                </button>
+              )}
               <span className="bp-secure-note">
                 <ShieldCheck size={13} />
                 Razorpay · UPI, Cards, NetBanking
@@ -725,6 +806,16 @@ export default function PlanBillingPage() {
                           <strong className="bp-amt">
                             {formatPaymentAmount(pay.amountPaise, pay.currency)}
                           </strong>
+                          {(pay.gstAmount ?? 0) > 0 && (
+                            <small className="bp-gst-sub">
+                              {formatPaymentAmount(
+                                pay.baseAmount ?? pay.amountPaise - (pay.gstAmount || 0),
+                                pay.currency
+                              )}{" "}
+                              + {formatPaymentAmount(pay.gstAmount || 0, pay.currency)} GST (
+                              {pay.gstRatePercent || 18}%)
+                            </small>
+                          )}
                         </td>
                       </tr>
                     );
@@ -748,6 +839,16 @@ export default function PlanBillingPage() {
                         <strong className="bp-amt">
                           {formatPaymentAmount(pay.amountPaise, pay.currency)}
                         </strong>
+                        {(pay.gstAmount ?? 0) > 0 && (
+                          <small className="bp-gst-sub">
+                            {formatPaymentAmount(
+                              pay.baseAmount ?? pay.amountPaise - (pay.gstAmount || 0),
+                              pay.currency
+                            )}{" "}
+                            + {formatPaymentAmount(pay.gstAmount || 0, pay.currency)} GST (
+                            {pay.gstRatePercent || 18}%)
+                          </small>
+                        )}
                         <span className={`bp-status is-${bucket}`}>
                           {pay.status.charAt(0).toUpperCase() + pay.status.slice(1)}
                         </span>
