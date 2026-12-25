@@ -770,6 +770,228 @@
     font-size: 0.76rem;
     padding: 0.1rem 0.35rem;
   }
+
+  &--zone {
+    justify-content: space-between;
+    padding: 1.1rem 1.2rem;
+    transition: border-color 140ms ease, background-color 140ms ease;
+
+    &.is-dragging {
+      background: #eefbf8;
+      border-color: #0d8a78;
+    }
+  }
+}
+
+.ec-csv-drop__content {
+  align-items: center;
+  color: #0d8a78;
+  display: flex;
+  gap: 0.75rem;
+
+  div {
+    display: grid;
+    gap: 0.12rem;
+  }
+
+  strong {
+    color: #0f172a;
+    font-size: 0.85rem;
+  }
+
+  span {
+    color: #64748b;
+    font-size: 0.76rem;
+  }
+}
+
+.ec-import-steps {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 0.25rem;
+}
+
+.ec-import-step {
+  align-items: center;
+  background: #f1f5f9;
+  border: 0;
+  border-radius: 999px;
+  color: #64748b;
+  cursor: pointer;
+  display: inline-flex;
+  font-size: 0.74rem;
+  font-weight: 650;
+  gap: 0.4rem;
+  padding: 0.28rem 0.72rem 0.28rem 0.32rem;
+
+  span {
+    align-items: center;
+    background: #cbd5e1;
+    border-radius: 999px;
+    color: #ffffff;
+    display: inline-flex;
+    font-size: 0.67rem;
+    font-weight: 800;
+    height: 19px;
+    justify-content: center;
+    width: 19px;
+  }
+
+  &.is-active {
+    background: #eafaf6;
+    color: #0b6b5e;
+
+    span {
+      background: #0d8a78;
+    }
+  }
+
+  &.is-done {
+    color: #0d8a78;
+
+    span {
+      background: #10b981;
+    }
+  }
+
+  &:disabled {
+    cursor: not-allowed;
+    opacity: 0.6;
+  }
+}
+
+.ec-import-step__sep {
+  color: #94a3b8;
+  font-size: 0.78rem;
+}
+
+.ec-csv-stats {
+  align-items: center;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.9rem;
+  padding: 0.56rem 0.85rem;
+}
+
+.ec-csv-stat {
+  color: #475569;
+  font-size: 0.74rem;
+
+  strong {
+    color: #0f172a;
+    font-variant-numeric: tabular-nums;
+  }
+
+  &--ok strong {
+    color: #047857;
+  }
+
+  &--err strong {
+    color: #be123c;
+  }
+}
+
+.ec-csv-map-grid {
+  display: grid;
+  gap: 0.58rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+
+  @media (max-width: 640px) {
+    grid-template-columns: 1fr;
+  }
+}
+
+.ec-csv-map-item {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  display: grid;
+  gap: 0.35rem;
+  padding: 0.55rem 0.72rem;
+
+  &.is-mapped {
+    background: #f6fcfb;
+    border-color: #bfe8df;
+  }
+
+  &.is-missing {
+    background: #fff5f6;
+    border-color: #fecdd3;
+  }
+
+  select {
+    background: #ffffff;
+    border: 1px solid #dbe4ee;
+    border-radius: 7px;
+    color: #0f172a;
+    font-size: 0.76rem;
+    padding: 0.38rem 0.52rem;
+    width: 100%;
+  }
+}
+
+.ec-csv-map-item__top {
+  align-items: baseline;
+  display: flex;
+  gap: 0.45rem;
+  justify-content: space-between;
+
+  strong {
+    color: #0f172a;
+    font-size: 0.76rem;
+  }
+
+  small {
+    color: #64748b;
+    font-size: 0.68rem;
+    font-weight: 500;
+  }
+}
+
+.ec-csv-preview-wrap {
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  max-height: 185px;
+  overflow: auto;
+}
+
+.ec-csv-preview {
+  border-collapse: collapse;
+  font-size: 0.73rem;
+  min-width: 600px;
+  width: 100%;
+
+  thead th {
+    background: #f8fafc;
+    border-bottom: 1px solid #e2e8f0;
+    color: #64748b;
+    font-size: 0.66rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    padding: 0.46rem 0.65rem;
+    text-align: left;
+    text-transform: uppercase;
+  }
+
+  tbody td {
+    border-bottom: 1px solid #f1f5f9;
+    color: #334155;
+    padding: 0.46rem 0.65rem;
+    white-space: nowrap;
+  }
+
+  tbody tr:last-child td {
+    border-bottom: 0;
+  }
+
+  tbody tr.is-invalid {
+    background: #fff5f6;
+  }
 }
 
 .ec-csv-textarea {

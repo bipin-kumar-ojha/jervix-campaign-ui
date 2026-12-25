@@ -1,5 +1,13 @@
-import { useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import { FolderPlus, Trash2, Upload, X } from "lucide-react";
+import {
+  buildRecipientsFromMapping,
+  CSV_FIELD_DEFINITIONS,
+  inspectRawCsv,
+  type CsvColumnMapping,
+  type CsvFieldKey,
+  type CsvRecipientRow,
+} from "../../utils/csvParser";
 import {
   applyPreviewMergeTags,
   SUGGESTED_GROUP_NAMES,
@@ -1367,29 +1375,93 @@ export function ImportCsvModal({
     csvText: string;
     fileName: string;
     assignedGroups: string[];
+    rows?: CsvRecipientRow[];
   }) => Promise<void>;
 }) {
+  const [step, setStep] = useState<"upload" | "map">("upload");
   const [selectedGroups, setSelectedGroups] = useState<string[]>(defaultGroups);
   const [csvText, setCsvText] = useState("");
   const [fileName, setFileName] = useState("manual-paste.csv");
+  const [isDragging, setIsDragging] = useState(false);
+  const [hasHeaderOverride, setHasHeaderOverride] = useState<boolean | undefined>(undefined);
+  const [mapping, setMapping] = useState<CsvColumnMapping>({
+    email: -1,
+    name: -1,
+    businessName: -1,
+    groups: -1,
+    phone: -1,
+    website: -1,
+    location: -1,
+    category: -1,
+  });
   const [newGroup, setNewGroup] = useState("");
+  const [groupFilter, setGroupFilter] = useState("");
   const [error, setError] = useState<string | null>(null);
+
+  const table = useMemo(
+    () => (csvText.trim() ? inspectRawCsv(csvText, hasHeaderOverride) : null),
+    [csvText, hasHeaderOverride]
+  );
+
+  const buildResult = useMemo(
+    () => (table ? buildRecipientsFromMapping(table, mapping) : null),
+    [table, mapping]
+  );
+
+  const previewRows = useMemo(
+    () => (buildResult ? buildResult.rows.slice(0, 5) : []),
+    [buildResult]
+  );
+
+  const visibleGroups = useMemo(() => {
+    const q = groupFilter.trim().toLowerCase();
+    return q ? groups.filter((g) => g.name.toLowerCase().includes(q)) : groups;
+  }, [groups, groupFilter]);
+
+  const applyParsedText = (text: string, name: string) => {
+    setCsvText(text);
+    setFileName(name);
+    setHasHeaderOverride(undefined);
+    const inspected = inspectRawCsv(text);
+    if (!inspected || inspected.rawRows.length === 0) {
+      setError("Could not find any rows in this file. Please check the CSV content.");
+      return;
+    }
+    setMapping(inspected.suggestedMapping);
+    setError(null);
+    setStep("map");
+  };
+
+  const handleFile = (file?: File) => {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const content = typeof reader.result === "string" ? reader.result : "";
+      applyParsedText(content, file.name);
+    };
+    reader.readAsText(file);
+  };
+
+  const handleHeaderToggle = (checked: boolean) => {
+    setHasHeaderOverride(checked);
+    const reInspected = inspectRawCsv(csvText, checked);
+    if (reInspected) {
+      setMapping(reInspected.suggestedMapping);
+    }
+  };
+
+  const updateFieldMap = (key: CsvFieldKey, value: string) => {
+    setMapping((prev) => ({
+      ...prev,
+      [key]: Number(value),
+    }));
+    setError(null);
+  };
 
   const toggleGroup = (name: string) => {
     setSelectedGroups((prev) =>
       prev.includes(name) ? prev.filter((item) => item !== name) : [...prev, name]
     );
-  };
-
-  const handleFile = (file?: File) => {
-    if (!file) return;
-    setFileName(file.name);
-    const reader = new FileReader();
-    reader.onload = () => {
-      setCsvText(typeof reader.result === "string" ? reader.result : "");
-      setError(null);
-    };
-    reader.readAsText(file);
   };
 
   const handleAddInline = async () => {
@@ -1406,20 +1478,52 @@ export function ImportCsvModal({
     }
   };
 
+  const handleNextStep = () => {
+    if (!csvText.trim()) {
+      setError("Upload a CSV/TSV file or paste your contact rows first.");
+      return;
+    }
+    applyParsedText(csvText, fileName);
+  };
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!csvText.trim()) {
-      setError("Upload a CSV file or paste contact rows below.");
+    if (step === "upload") {
+      handleNextStep();
+      return;
+    }
+    if (!table || mapping.email < 0) {
+      setError("Please select which column contains the Email Address.");
+      return;
+    }
+    const validRows = (buildResult?.rows || []).filter((r) => r.valid);
+    if (validRows.length === 0) {
+      setError("No valid email addresses found using the selected Email column.");
       return;
     }
     setError(null);
-    await onConfirm({ csvText, fileName, assignedGroups: selectedGroups });
+    await onConfirm({
+      csvText,
+      fileName,
+      assignedGroups: selectedGroups,
+      rows: validRows,
+    });
   };
+
+  const delimLabel =
+    table?.delimiter === "\t"
+      ? "Tab"
+      : table?.delimiter === ";"
+        ? "Semicolon (;)"
+        : table?.delimiter === "|"
+          ? "Pipe (|)"
+          : "Comma (,)";
 
   return (
     <div className="ec-modal-backdrop" role="presentation" onClick={onClose}>
       <div
         className="ec-modal ec-modal--wide"
+        style={{ maxWidth: 860 }}
         role="dialog"
         aria-modal="true"
         aria-labelledby="ec-import-csv-title"
@@ -1427,8 +1531,14 @@ export function ImportCsvModal({
       >
         <div className="ec-modal__head">
           <div>
-            <span className="ec-modal__kicker">Bulk Import</span>
-            <h2 id="ec-import-csv-title">Import CSV into Group(s)</h2>
+            <span className="ec-modal__kicker">
+              Smart Bulk Import &middot; Step {step === "upload" ? "1 of 2" : "2 of 2"}
+            </span>
+            <h2 id="ec-import-csv-title">
+              {step === "upload"
+                ? "Upload Any CSV or Paste Contacts"
+                : "Match Your Columns & Preview"}
+            </h2>
           </div>
           <button
             type="button"
@@ -1441,92 +1551,287 @@ export function ImportCsvModal({
         </div>
 
         <form onSubmit={handleSubmit} className="ec-modal__body">
-          <div className="ec-field">
-            <span>Assign all imported contacts to group(s)</span>
-            <div className="ec-group-chip-picker">
-              {groups.map((grp) => {
-                const active = selectedGroups.includes(grp.name);
-                return (
-                  <button
-                    key={grp.id}
-                    type="button"
-                    className={`ec-group-pick${active ? " is-active" : ""}`}
-                    onClick={() => toggleGroup(grp.name)}
-                  >
-                    {active ? "✓ " : "+ "}
-                    {grp.name}
-                  </button>
-                );
-              })}
-            </div>
-            <div className="ec-inline-create">
-              <input
-                type="text"
-                value={newGroup}
-                onChange={(e) => setNewGroup(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    void handleAddInline();
-                  }
+          {/* Step Progress Strip */}
+          <div className="ec-import-steps">
+            <button
+              type="button"
+              className={`ec-import-step${step === "upload" ? " is-active" : " is-done"}`}
+              onClick={() => setStep("upload")}
+            >
+              <span>1</span> Upload / Paste CSV
+            </button>
+            <span className="ec-import-step__sep">&rarr;</span>
+            <button
+              type="button"
+              className={`ec-import-step${step === "map" ? " is-active" : ""}`}
+              disabled={!table}
+              onClick={() => table && setStep("map")}
+            >
+              <span>2</span> Match Columns &amp; Assign Groups
+            </button>
+          </div>
+
+          {step === "upload" ? (
+            <>
+              <div
+                className={`ec-csv-drop ec-csv-drop--zone${isDragging ? " is-dragging" : ""}`}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setIsDragging(true);
                 }}
-                placeholder="Or create new group (e.g., Restaurant)..."
-              />
-              <button
-                type="button"
-                className="ec-btn ec-btn--secondary ec-btn--sm"
-                disabled={!newGroup.trim()}
-                onClick={() => void handleAddInline()}
+                onDragLeave={() => setIsDragging(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setIsDragging(false);
+                  handleFile(e.dataTransfer.files?.[0]);
+                }}
               >
-                Add Group
-              </button>
-            </div>
-          </div>
+                <div className="ec-csv-drop__content">
+                  <Upload size={20} />
+                  <div>
+                    <strong>Drag &amp; drop any CSV, TSV, or TXT file here</strong>
+                    <span>
+                      Works with any column order, any header names, or even headerless email lists.
+                    </span>
+                  </div>
+                </div>
+                <label className="ec-btn ec-btn--secondary ec-btn--sm" style={{ cursor: "pointer" }}>
+                  <span>Browse File</span>
+                  <input
+                    type="file"
+                    accept=".csv,.tsv,.txt"
+                    className="ec-sr-only"
+                    onChange={(e) => {
+                      handleFile(e.target.files?.[0]);
+                      e.target.value = "";
+                    }}
+                  />
+                </label>
+              </div>
 
-          <div className="ec-csv-drop">
-            <label className="ec-btn ec-btn--ghost ec-btn--sm" style={{ cursor: "pointer" }}>
-              <Upload size={14} />
-              <span>Choose CSV File</span>
-              <input
-                type="file"
-                accept=".csv,.txt"
-                className="ec-sr-only"
-                onChange={(e) => {
-                  handleFile(e.target.files?.[0]);
-                  e.target.value = "";
-                }}
-              />
-            </label>
-            <span>
-              {csvText.trim()
-                ? fileName
-                : "Columns: name, email, business_name, group, website, phone, location, category"}
-            </span>
-          </div>
+              <label className="ec-field">
+                <span>Or paste rows directly from Excel / Google Sheets</span>
+                <textarea
+                  className="ec-csv-textarea"
+                  rows={7}
+                  placeholder={
+                    "Any format works! Example:\nFirm Name,Owner,Mobile No.,Mail ID,City\nApex Academy,Rajesh Kumar,9835012345,info@apexacademy.in,Patna\n\nOr simply paste plain emails:\nhello@salon.com\nowner@clinic.in"
+                  }
+                  value={csvText}
+                  onChange={(e) => {
+                    setCsvText(e.target.value);
+                    setFileName("pasted-contacts.csv");
+                  }}
+                />
+              </label>
+            </>
+          ) : (
+            table && (
+              <>
+                {/* Smart Detection Summary */}
+                <div className="ec-csv-stats">
+                  <span className="ec-csv-stat">
+                    File: <strong>{fileName}</strong>
+                  </span>
+                  <span className="ec-csv-stat">
+                    Format: <strong>{delimLabel}</strong>
+                  </span>
+                  <span className="ec-csv-stat ec-csv-stat--ok">
+                    <strong>{buildResult?.validCount || 0}</strong> ready
+                  </span>
+                  {(buildResult?.invalidCount || 0) > 0 && (
+                    <span className="ec-csv-stat ec-csv-stat--err">
+                      <strong>{buildResult?.invalidCount}</strong> invalid
+                    </span>
+                  )}
+                  {(buildResult?.duplicateCount || 0) > 0 && (
+                    <span className="ec-csv-stat">
+                      <strong>{buildResult?.duplicateCount}</strong> duplicate skipped
+                    </span>
+                  )}
+                  <label className="ec-check-label" style={{ marginLeft: "auto", fontSize: "0.75rem" }}>
+                    <input
+                      type="checkbox"
+                      checked={table.hasHeader}
+                      onChange={(e) => handleHeaderToggle(e.target.checked)}
+                    />
+                    <span>First row is header</span>
+                  </label>
+                </div>
 
-          <textarea
-            className="ec-csv-textarea"
-            rows={6}
-            placeholder={
-              "name,email,business_name,group,website,phone,location,category\nRohan Verma,rohan@spicecourtbistro.in,Spice Court Bistro,Restaurant,https://spicecourtbistro.in,+91-9811012345,New Delhi,Fine Dining"
-            }
-            value={csvText}
-            onChange={(e) => setCsvText(e.target.value)}
-          />
+                {/* Column Mapper Grid */}
+                <div className="ec-field">
+                  <span>Match your CSV columns (auto-detected &mdash; adjust anything if needed)</span>
+                  <div className="ec-csv-map-grid">
+                    {CSV_FIELD_DEFINITIONS.map((def) => {
+                      const selectedIdx = mapping[def.key];
+                      const missingRequired = def.required && selectedIdx < 0;
+                      return (
+                        <label
+                          key={def.key}
+                          className={`ec-csv-map-item${missingRequired ? " is-missing" : selectedIdx >= 0 ? " is-mapped" : ""}`}
+                        >
+                          <div className="ec-csv-map-item__top">
+                            <strong>
+                              {def.label}
+                              {def.required ? " *" : ""}
+                            </strong>
+                            <small>{def.hint}</small>
+                          </div>
+                          <select
+                            value={selectedIdx}
+                            onChange={(e) => updateFieldMap(def.key, e.target.value)}
+                          >
+                            <option value={-1}>
+                              {def.required ? "— Select Email Column —" : "— Skip / Ignore —"}
+                            </option>
+                            {table.headers.map((header, idx) => (
+                              <option key={`${header}-${idx}`} value={idx}>
+                                {header}
+                                {table.samples[idx] ? `  (e.g. ${table.samples[idx]})` : ""}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Live 5-Row Preview */}
+                {previewRows.length > 0 && (
+                  <div className="ec-field">
+                    <span>
+                      Live Preview (showing first {previewRows.length} of{" "}
+                      {buildResult?.rows.length || 0} rows)
+                    </span>
+                    <div className="ec-csv-preview-wrap">
+                      <table className="ec-csv-preview">
+                        <thead>
+                          <tr>
+                            <th>Email</th>
+                            <th>Name</th>
+                            <th>Business</th>
+                            <th>Phone</th>
+                            <th>Location</th>
+                            <th>Group(s)</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {previewRows.map((row) => (
+                            <tr key={row.id} className={row.valid ? "" : "is-invalid"}>
+                              <td>
+                                <strong>{row.email}</strong>
+                                {!row.valid && <small style={{ color: "#be123c" }}> (Invalid)</small>}
+                              </td>
+                              <td>{row.name}</td>
+                              <td>{row.businessName}</td>
+                              <td>{row.phone || "—"}</td>
+                              <td>{row.location || "—"}</td>
+                              <td>{row.groups.join(", ") || selectedGroups.join(", ") || "—"}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+
+                {/* Assign Groups */}
+                <div className="ec-field">
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+                    <span>Assign all imported contacts to group(s) (optional)</span>
+                    {groups.length > 6 && (
+                      <input
+                        type="search"
+                        value={groupFilter}
+                        onChange={(e) => setGroupFilter(e.target.value)}
+                        placeholder="Filter groups..."
+                        style={{
+                          border: "1px solid #dbe4ee",
+                          borderRadius: 8,
+                          fontSize: "0.73rem",
+                          padding: "0.24rem 0.56rem",
+                          width: 150,
+                        }}
+                      />
+                    )}
+                  </div>
+                  <div className="ec-group-chip-picker" style={{ maxHeight: 110, overflowY: "auto" }}>
+                    {visibleGroups.map((grp) => {
+                      const active = selectedGroups.includes(grp.name);
+                      return (
+                        <button
+                          key={grp.id}
+                          type="button"
+                          className={`ec-group-pick${active ? " is-active" : ""}`}
+                          onClick={() => toggleGroup(grp.name)}
+                        >
+                          {active ? "✓ " : "+ "}
+                          {grp.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="ec-inline-create">
+                    <input
+                      type="text"
+                      value={newGroup}
+                      onChange={(e) => setNewGroup(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          void handleAddInline();
+                        }
+                      }}
+                      placeholder="Or create new group (e.g., Restaurant)..."
+                    />
+                    <button
+                      type="button"
+                      className="ec-btn ec-btn--secondary ec-btn--sm"
+                      disabled={!newGroup.trim()}
+                      onClick={() => void handleAddInline()}
+                    >
+                      Add Group
+                    </button>
+                  </div>
+                </div>
+              </>
+            )
+          )}
 
           {error && <div className="ec-inline-error">{error}</div>}
 
           <div className="ec-modal__actions">
+            {step === "map" ? (
+              <button
+                type="button"
+                className="ec-btn ec-btn--ghost"
+                onClick={() => setStep("upload")}
+                disabled={importing}
+              >
+                &larr; Change File
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="ec-btn ec-btn--ghost"
+                onClick={onClose}
+                disabled={importing}
+              >
+                Cancel
+              </button>
+            )}
             <button
-              type="button"
-              className="ec-btn ec-btn--ghost"
-              onClick={onClose}
-              disabled={importing}
+              type="submit"
+              className="ec-btn ec-btn--primary"
+              disabled={importing || (step === "map" && (buildResult?.validCount || 0) === 0)}
             >
-              Cancel
-            </button>
-            <button type="submit" className="ec-btn ec-btn--primary" disabled={importing}>
-              {importing ? "Importing..." : "Import Contacts"}
+              {importing
+                ? "Importing..."
+                : step === "upload"
+                  ? "Next: Match Columns →"
+                  : `Import ${buildResult?.validCount || 0} Contact${(buildResult?.validCount || 0) === 1 ? "" : "s"}`}
             </button>
           </div>
         </form>

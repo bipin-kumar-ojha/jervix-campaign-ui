@@ -48,6 +48,7 @@ import {
   downloadSampleCsv,
   formatShortDate,
   parseRecipientsCsv,
+  type CsvRecipientRow,
 } from "../utils/csvParser";
 import "./ContactsPage.scss";
 
@@ -456,8 +457,9 @@ export default function ContactsPage() {
     csvText: string;
     fileName: string;
     assignedGroups: string[];
+    rows?: CsvRecipientRow[];
   }) => {
-    const rows = parseRecipientsCsv(payload.csvText).filter((r) => r.valid);
+    const rows = (payload.rows ?? parseRecipientsCsv(payload.csvText)).filter((r) => r.valid);
     if (rows.length === 0) {
       setError("No valid email rows found in the CSV.");
       return;
