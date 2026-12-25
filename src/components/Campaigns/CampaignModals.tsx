@@ -1,5 +1,19 @@
-import { useMemo, useState, type FormEvent } from "react";
-import { Download, FolderPlus, Search, Trash2, Upload, UserX, X } from "lucide-react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import {
+  Download,
+  FolderPlus,
+  Maximize2,
+  Minimize2,
+  Monitor,
+  Pencil,
+  Search,
+  Send,
+  Smartphone,
+  Trash2,
+  Upload,
+  UserX,
+  X,
+} from "lucide-react";
 import {
   buildRecipientsFromMapping,
   CSV_FIELD_DEFINITIONS,
@@ -305,56 +319,110 @@ export function LaunchConfirmModal({
   );
 }
 
+const SAMPLE_EMAIL_PREVIEW_RECIPIENT = {
+  name: "Rohan Verma",
+  businessName: "FinScale Labs",
+  email: "rohan@finscalelabs.in",
+};
+
 export function TemplatePreviewModal({
   template,
   onClose,
   onLoadTemplate,
+  onEditTemplate,
 }: {
   template: EmailTemplate;
   onClose: () => void;
   onLoadTemplate: (template: EmailTemplate) => void;
+  onEditTemplate?: (template: EmailTemplate) => void;
 }) {
   const [viewport, setViewport] = useState<"desktop" | "mobile">("desktop");
-  const renderedHtml = applyPreviewMergeTags(template.htmlContent, {
-    name: "Rohan Verma",
-    businessName: "FinScale Labs",
-  });
+  const [expanded, setExpanded] = useState(false);
+
+  const sampleRecipient = SAMPLE_EMAIL_PREVIEW_RECIPIENT;
+
+  const renderedHtml = useMemo(
+    () => applyPreviewMergeTags(template.htmlContent, SAMPLE_EMAIL_PREVIEW_RECIPIENT),
+    [template.htmlContent]
+  );
+
+  const renderedSubject = useMemo(
+    () => applyPreviewMergeTags(template.subject, SAMPLE_EMAIL_PREVIEW_RECIPIENT),
+    [template.subject]
+  );
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [onClose]);
 
   return (
-    <div className="ec-modal-backdrop" role="presentation" onClick={onClose}>
+    <div
+      className={`ec-modal-backdrop ec-reader-backdrop${expanded ? " is-expanded" : ""}`}
+      role="presentation"
+      onClick={onClose}
+    >
       <div
-        className="ec-modal ec-modal--wide"
+        className={`ec-reader${expanded ? " is-expanded" : ""}`}
         role="dialog"
         aria-modal="true"
         aria-labelledby="ec-tpl-preview-title"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="ec-modal__head">
-          <div>
-            <span className="ec-modal__kicker">Template Preview</span>
-            <h2 id="ec-tpl-preview-title">{template.name}</h2>
+        {/* Top Toolbar */}
+        <div className="ec-reader__bar">
+          <div className="ec-reader__title-group">
+            <span className="ec-modal__kicker">Email Reader Preview</span>
+            <h2 id="ec-tpl-preview-title" title={template.name}>
+              {template.name}
+            </h2>
           </div>
-          <div className="ec-modal__head-right">
+
+          <div className="ec-reader__controls">
             <div className="ec-viewport-toggle" role="group" aria-label="Preview width">
               <button
                 type="button"
                 className={viewport === "desktop" ? "is-active" : ""}
                 onClick={() => setViewport("desktop")}
+                title="Desktop email view"
               >
-                Desktop
+                <Monitor size={13} />
+                <span>Desktop</span>
               </button>
               <button
                 type="button"
                 className={viewport === "mobile" ? "is-active" : ""}
                 onClick={() => setViewport("mobile")}
+                title="Mobile email view (390px)"
               >
-                Mobile
+                <Smartphone size={13} />
+                <span>Mobile</span>
               </button>
             </div>
+
             <button
               type="button"
-              className="ec-modal__close"
+              className="ec-reader__icon-btn"
+              onClick={() => setExpanded((v) => !v)}
+              title={expanded ? "Exit full screen" : "Expand full screen"}
+              aria-label={expanded ? "Exit full screen" : "Expand full screen"}
+            >
+              {expanded ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+            </button>
+
+            <button
+              type="button"
+              className="ec-reader__icon-btn"
               onClick={onClose}
+              title="Close preview (Esc)"
               aria-label="Close preview"
             >
               <X size={16} />
@@ -362,38 +430,70 @@ export function TemplatePreviewModal({
           </div>
         </div>
 
-        <div className="ec-modal__body">
-          <div className="ec-summary-chip">
-            <small>Subject (personalized preview)</small>
-            <strong>
-              {applyPreviewMergeTags(template.subject, {
-                name: "Rohan Verma",
-                businessName: "FinScale Labs",
-              })}
-            </strong>
+        {/* Realistic Email Inbox Envelope Header */}
+        <div className="ec-reader__envelope">
+          <div className="ec-reader__subject" title={renderedSubject}>
+            {renderedSubject || "(No subject)"}
           </div>
+          <div className="ec-reader__meta">
+            <span className="ec-reader__avatar" aria-hidden="true">J</span>
+            <div className="ec-reader__addresses">
+              <span>
+                <strong>JervixMail</strong>{" "}
+                <small>&lt;info@jervix.com&gt;</small>
+              </span>
+              <small className="ec-reader__to">
+                To: {sampleRecipient.name} ({sampleRecipient.businessName}) &lt;
+                {sampleRecipient.email}&gt;
+              </small>
+            </div>
+            <span className="ec-reader__sample-pill">Sample Merge Preview</span>
+          </div>
+        </div>
 
-          <div className={`ec-preview-stage ec-preview-stage--${viewport}`}>
+        {/* Full-Height Clear Email Body Stage (single scrollbar inside email) */}
+        <div className={`ec-reader__stage ec-reader__stage--${viewport}`}>
+          <div className="ec-reader__sheet">
             <iframe
               sandbox=""
-              title={`Preview of ${template.name}`}
+              title={`Full email preview of ${template.name}`}
               srcDoc={renderedHtml}
             />
           </div>
+        </div>
 
-          <div className="ec-modal__actions">
-            <button type="button" className="ec-btn ec-btn--ghost" onClick={onClose}>
+        {/* Crisp Footer Actions */}
+        <div className="ec-reader__footer">
+          <span className="ec-reader__hint">
+            Scroll inside the email to read from top to bottom · Press Esc to close
+          </span>
+          <div className="ec-reader__actions">
+            <button type="button" className="ec-btn ec-btn--ghost ec-btn--sm" onClick={onClose}>
               Close
             </button>
+            {onEditTemplate && (
+              <button
+                type="button"
+                className="ec-btn ec-btn--ghost ec-btn--sm"
+                onClick={() => {
+                  onClose();
+                  onEditTemplate(template);
+                }}
+              >
+                <Pencil size={13} />
+                <span>Edit HTML</span>
+              </button>
+            )}
             <button
               type="button"
-              className="ec-btn ec-btn--primary"
+              className="ec-btn ec-btn--primary ec-btn--sm"
               onClick={() => {
                 onLoadTemplate(template);
                 onClose();
               }}
             >
-              Load into Composer
+              <Send size={13} />
+              <span>Use in Campaign</span>
             </button>
           </div>
         </div>

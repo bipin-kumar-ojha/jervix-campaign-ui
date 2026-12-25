@@ -404,6 +404,9 @@ export default function TemplatesLibraryPage() {
           template={previewing}
           onClose={() => setPreviewing(null)}
           onLoadTemplate={handleLoadIntoComposer}
+          onEditTemplate={(tpl) =>
+            navigate(`/templates/${encodeURIComponent(tpl.id)}/edit`)
+          }
         />
       )}
     </main>
