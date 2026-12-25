@@ -11,6 +11,7 @@ import {
   Save,
   Search,
   Send,
+  ShieldCheck,
   Smartphone,
   Upload,
   Users,
@@ -31,10 +32,12 @@ import {
   sendTestEmail,
   syncAllCampaignStatuses,
   syncCampaignStatus,
+  validateEmails,
   type CampaignHistoryRecord,
   type CampaignLeadRecipient,
   type ContactGroup,
   type EmailTemplate,
+  type ValidateEmailsResponse,
 } from "../services/emailCampaignApi";
 import {
   HistoryDetailModal,
@@ -117,6 +120,11 @@ export default function CampaignsPage() {
   const [syncingHistoryAll, setSyncingHistoryAll] = useState(false);
   const [syncingHistoryId, setSyncingHistoryId] = useState<string | null>(null);
   const [deletingTemplateId, setDeletingTemplateId] = useState<string | null>(null);
+
+  // Optional pre-send free MX validator
+  const [validatingEmails, setValidatingEmails] = useState(false);
+  const [validationResult, setValidationResult] = useState<ValidateEmailsResponse | null>(null);
+  const [excludedEmails, setExcludedEmails] = useState<Set<string>>(() => new Set());
 
   const [toast, setToast] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -271,22 +279,70 @@ export default function CampaignsPage() {
   }, [leads, selectedGroupNames]);
 
   const recipients = useMemo(() => {
-    if (audienceTab === "groups") {
-      return groupRecipients.map((l) => ({
-        name: l.name,
-        email: l.email,
-        businessName: l.businessName,
-      }));
+    const raw =
+      audienceTab === "groups"
+        ? groupRecipients.map((l) => ({
+            name: l.name,
+            email: l.email,
+            businessName: l.businessName,
+          }))
+        : audienceTab === "contacts"
+          ? leads
+              .filter((l) => isLeadSendable(l) && selectedLeadIds.includes(l.id))
+              .map((l) => ({ name: l.name, email: l.email, businessName: l.businessName }))
+          : validCsvRows
+              .filter((r) => selectedCsvIds.includes(r.id))
+              .map((r) => ({ name: r.name, email: r.email, businessName: r.businessName }));
+
+    if (excludedEmails.size === 0) return raw;
+    return raw.filter((r) => !excludedEmails.has(r.email.toLowerCase()));
+  }, [audienceTab, excludedEmails, groupRecipients, leads, selectedCsvIds, selectedLeadIds, validCsvRows]);
+
+  const handleValidateRecipients = async () => {
+    if (recipients.length === 0) {
+      setErrorMsg("Pick at least 1 recipient in Section 2 before validating.");
+      return;
     }
-    if (audienceTab === "contacts") {
-      return leads
-        .filter((l) => isLeadSendable(l) && selectedLeadIds.includes(l.id))
-        .map((l) => ({ name: l.name, email: l.email, businessName: l.businessName }));
+    setValidatingEmails(true);
+    setErrorMsg(null);
+    try {
+      const res = await validateEmails(recipients.map((r) => r.email));
+      setValidationResult(res);
+      notify(
+        `Checked ${res.summary.total} email${res.summary.total === 1 ? "" : "s"}: ${res.summary.valid} valid, ${res.invalid.length} invalid.`
+      );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Could not validate emails right now.");
+    } finally {
+      setValidatingEmails(false);
     }
-    return validCsvRows
-      .filter((r) => selectedCsvIds.includes(r.id))
-      .map((r) => ({ name: r.name, email: r.email, businessName: r.businessName }));
-  }, [audienceTab, groupRecipients, leads, selectedCsvIds, selectedLeadIds, validCsvRows]);
+  };
+
+  const handleRemoveInvalidRecipients = () => {
+    if (!validationResult || validationResult.invalid.length === 0) return;
+    const badEmails = new Set(
+      validationResult.invalid.map((item) => item.email.trim().toLowerCase())
+    );
+    setExcludedEmails((prev) => {
+      const next = new Set(prev);
+      badEmails.forEach((email) => next.add(email));
+      return next;
+    });
+    setSelectedLeadIds((prev) =>
+      prev.filter((id) => {
+        const match = leads.find((l) => l.id === id);
+        return !match || !badEmails.has(match.email.toLowerCase());
+      })
+    );
+    setSelectedCsvIds((prev) =>
+      prev.filter((id) => {
+        const match = csvRows.find((r) => r.id === id);
+        return !match || !badEmails.has(match.email.toLowerCase());
+      })
+    );
+    notify(`Removed ${badEmails.size} invalid email${badEmails.size === 1 ? "" : "s"} from this send.`);
+    setValidationResult(null);
+  };
 
   const previewSample = useMemo(() => {
     if (recipients.length > 0) return recipients[0];
@@ -1242,6 +1298,62 @@ export default function CampaignsPage() {
                         <Save size={13} /> Save Design
                       </button>
                     </div>
+
+                    <button
+                      type="button"
+                      className="vs-btn vs-btn--soft vs-btn--sm"
+                      style={{ width: "100%" }}
+                      disabled={validatingEmails || recipients.length === 0}
+                      onClick={() => void handleValidateRecipients()}
+                    >
+                      <ShieldCheck size={14} />
+                      {validatingEmails
+                        ? "Checking MX records..."
+                        : "Validate Recipients (Free MX Check)"}
+                    </button>
+
+                    {validationResult && (
+                      <div className="vs-val-panel" role="status">
+                        <div className="vs-val-pills">
+                          <span className="vs-pill vs-pill--ok">
+                            Valid: {validationResult.summary.valid}
+                          </span>
+                          {validationResult.summary.noMx > 0 && (
+                            <span className="vs-pill vs-pill--bad">
+                              No MX / Dead: {validationResult.summary.noMx}
+                            </span>
+                          )}
+                          {validationResult.disposableCount > 0 && (
+                            <span className="vs-pill vs-pill--bad">
+                              Disposable: {validationResult.disposableCount}
+                            </span>
+                          )}
+                          {validationResult.summary.invalidSyntax > 0 && (
+                            <span className="vs-pill vs-pill--bad">
+                              Invalid Syntax: {validationResult.summary.invalidSyntax}
+                            </span>
+                          )}
+                          {validationResult.roleAddresses.length > 0 && (
+                            <span
+                              className="vs-pill vs-pill--warn"
+                              title="Role-based inboxes (e.g. info@, care@, sales@) — higher bounce risk if unverified"
+                            >
+                              Role: {validationResult.roleAddresses.length}
+                            </span>
+                          )}
+                        </div>
+                        {validationResult.invalid.length > 0 && (
+                          <button
+                            type="button"
+                            className="vs-val-remove"
+                            onClick={handleRemoveInvalidRecipients}
+                          >
+                            Remove {validationResult.invalid.length} invalid recipient
+                            {validationResult.invalid.length === 1 ? "" : "s"}
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </div>
 

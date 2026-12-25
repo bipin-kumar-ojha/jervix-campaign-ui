@@ -42,6 +42,52 @@ export interface CampaignLeadRecipient {
   bouncedAt?: string;
   bounceReason?: string;
   bounceStatus?: string;
+  isRoleAddress?: boolean;
+}
+
+export type LeadRejectionReason =
+  | "invalid_syntax"
+  | "duplicate_in_file"
+  | "disposable_domain"
+  | "already_exists"
+  | "no_mx_record";
+
+export interface RejectedLeadEntry {
+  email: string;
+  reason: LeadRejectionReason | string;
+  dnsCode?: string;
+  detail: string;
+}
+
+export interface ImportLeadsResponse {
+  success: boolean;
+  totalReceived: number;
+  importedCount: number;
+  rejectedCount: number;
+  rejectedPreview: RejectedLeadEntry[];
+  rejectedTruncated: boolean;
+  data: CampaignLeadRecipient[];
+}
+
+export interface ValidateEmailsResponse {
+  success: boolean;
+  summary: {
+    total: number;
+    valid: number;
+    invalidSyntax: number;
+    noMx: number;
+  };
+  disposableCount: number;
+  roleAddresses: string[];
+  valid: string[];
+  invalid: Array<{
+    email: string;
+    code: "invalid_syntax" | "disposable_domain" | "no_mx" | string;
+    reason: string;
+    reasonCode?: string;
+    dnsCode?: string;
+    isRoleAddress?: boolean;
+  }>;
 }
 
 export function isLeadSendable(lead: CampaignLeadRecipient): boolean {
@@ -856,6 +902,7 @@ function normalizeLead(raw: unknown, idx: number): CampaignLeadRecipient | null 
     bouncedAt: pickString(obj, ["bouncedAt"], "") || undefined,
     bounceReason: pickString(obj, ["bounceReason", "lastBounceReason"], "") || undefined,
     bounceStatus: isBounced ? pickString(obj, ["bounceStatus"], "Bounced") : undefined,
+    isRoleAddress: Boolean(obj.isRoleAddress),
   };
 }
 
@@ -980,6 +1027,15 @@ function normalizeHistoryRecord(raw: unknown, idx: number): CampaignHistoryRecor
   };
 }
 
+class CampaignApiError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "CampaignApiError";
+    this.status = status;
+  }
+}
+
 async function requestWithPrefixFallback(
   suffix: string,
   init: RequestInit = {},
@@ -990,6 +1046,7 @@ async function requestWithPrefixFallback(
     : CANDIDATE_PREFIXES;
 
   let lastError = "Unable to reach campaign service.";
+  let lastStatus = 404;
 
   for (const prefix of orderedPrefixes) {
     const res = await apiRequest(`${prefix}${suffix}`, init, options);
@@ -1000,13 +1057,14 @@ async function requestWithPrefixFallback(
 
     if (res.status === 404 || res.status === 405) {
       lastError = res.errorMessage || `Endpoint ${prefix}${suffix} returned ${res.status}.`;
+      lastStatus = res.status;
       continue;
     }
 
-    throw new Error(res.errorMessage || "Campaign request failed.");
+    throw new CampaignApiError(res.errorMessage || "Campaign request failed.", res.status);
   }
 
-  throw new Error(lastError);
+  throw new CampaignApiError(lastError, lastStatus);
 }
 
 /* ---------- Leads / Contacts API ---------- */
@@ -1397,6 +1455,263 @@ export async function createLead(
     phone: normalized.phone ?? phone,
     location: normalized.location ?? location,
     category: normalized.category ?? category,
+  };
+}
+
+const ROLE_LOCAL_PREFIXES = new Set([
+  "info", "sales", "care", "support", "admin", "administrator", "contact",
+  "hello", "hi", "team", "help", "helpdesk", "billing", "accounts", "hr",
+  "careers", "jobs", "marketing", "press", "media", "noreply", "no-reply",
+  "donotreply", "office", "enquiries", "enquiry", "inquiries", "inquiry",
+  "customercare", "customerservice", "feedback", "orders", "service", "services",
+]);
+
+function isLocalRoleEmail(email: string): boolean {
+  const local = email.split("@")[0]?.toLowerCase() || "";
+  return ROLE_LOCAL_PREFIXES.has(local);
+}
+
+export async function importLeads(
+  leads: CreateLeadPayload[]
+): Promise<ImportLeadsResponse> {
+  const trimmedLeads = leads.slice(0, 2000).map((item) => {
+    const cleanGroups = normalizeGroupNames(item.groups || []);
+    return {
+      name: item.name.trim(),
+      email: item.email.trim().toLowerCase(),
+      businessName: item.businessName?.trim() || "—",
+      source: item.source?.trim() || "CSV Import",
+      groups: cleanGroups,
+      group: cleanGroups[0] || "",
+      website: item.website?.trim() || "",
+      phone: item.phone?.trim() || "",
+      location: item.location?.trim() || "",
+      category: item.category?.trim() || "",
+    };
+  });
+
+  if (USE_MOCK) {
+    await waitMock(350);
+    const existing = readLocal<CampaignLeadRecipient[]>(LEADS_STORAGE_KEY, DEFAULT_LEADS);
+    const existingEmails = new Set(existing.map((l) => l.email.toLowerCase()));
+    const seen = new Set<string>();
+    const imported: CampaignLeadRecipient[] = [];
+    const rejected: RejectedLeadEntry[] = [];
+
+    for (const row of trimmedLeads) {
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(row.email)) {
+        rejected.push({ email: row.email, reason: "invalid_syntax", detail: "Invalid email format" });
+        continue;
+      }
+      if (seen.has(row.email)) {
+        rejected.push({ email: row.email, reason: "duplicate_in_file", detail: "Duplicate email in upload" });
+        continue;
+      }
+      seen.add(row.email);
+      if (existingEmails.has(row.email)) {
+        rejected.push({ email: row.email, reason: "already_exists", detail: "Email already exists in contacts" });
+        continue;
+      }
+      existingEmails.add(row.email);
+      imported.push({
+        id: `lead-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        name: row.name,
+        email: row.email,
+        businessName: row.businessName,
+        source: row.source,
+        groups: row.groups,
+        website: row.website || undefined,
+        phone: row.phone || undefined,
+        location: row.location || undefined,
+        category: row.category || undefined,
+        isRoleAddress: isLocalRoleEmail(row.email),
+        createdAt: new Date().toISOString(),
+      });
+    }
+
+    if (imported.length > 0) {
+      writeLocal(LEADS_STORAGE_KEY, [...imported, ...existing]);
+    }
+
+    return {
+      success: true,
+      totalReceived: trimmedLeads.length,
+      importedCount: imported.length,
+      rejectedCount: rejected.length,
+      rejectedPreview: rejected.slice(0, 200),
+      rejectedTruncated: rejected.length > 200,
+      data: imported,
+    };
+  }
+
+  try {
+    const res = await requestWithPrefixFallback("/leads/import", {
+      method: "POST",
+      body: JSON.stringify({ leads: trimmedLeads }),
+    });
+
+    const rawData = extractArray(res, ["data", "leads", "imported"]);
+    const normalized = rawData
+      .map(normalizeLead)
+      .filter((item): item is CampaignLeadRecipient => item !== null);
+
+    // Sync local group & meta maps for imported leads
+    const groupMap = readLocalLeadGroupsMap();
+    const metaMap = readLocalLeadMetaMap();
+    let touchedGroups = false;
+    let touchedMeta = false;
+    const payloadByEmail = new Map(trimmedLeads.map((l) => [l.email, l]));
+    for (const lead of normalized) {
+      const orig = payloadByEmail.get(lead.email);
+      if (orig?.groups && orig.groups.length > 0) {
+        groupMap[lead.email] = normalizeGroupNames([...(lead.groups || []), ...orig.groups]);
+        touchedGroups = true;
+      }
+      if (orig && (orig.website || orig.phone || orig.location || orig.category)) {
+        metaMap[lead.email] = {
+          website: orig.website || undefined,
+          phone: orig.phone || undefined,
+          location: orig.location || undefined,
+          category: orig.category || undefined,
+        };
+        touchedMeta = true;
+      }
+    }
+    if (touchedGroups) writeLocalLeadGroupsMap(groupMap);
+    if (touchedMeta) writeLocalLeadMetaMap(metaMap);
+
+    const rawRejected = Array.isArray(res.rejectedPreview) ? res.rejectedPreview : [];
+    const rejectedPreview: RejectedLeadEntry[] = rawRejected
+      .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === "object"))
+      .map((item) => ({
+        email: pickString(item, ["email"], "—"),
+        reason: pickString(item, ["reason"], "invalid_syntax"),
+        dnsCode: pickString(item, ["dnsCode"], "") || undefined,
+        detail: pickString(item, ["detail"], "Skipped during validation"),
+      }));
+
+    return {
+      success: Boolean(res.success ?? true),
+      totalReceived:
+        typeof res.totalReceived === "number" ? res.totalReceived : trimmedLeads.length,
+      importedCount:
+        typeof res.importedCount === "number" ? res.importedCount : normalized.length,
+      rejectedCount:
+        typeof res.rejectedCount === "number" ? res.rejectedCount : rejectedPreview.length,
+      rejectedPreview,
+      rejectedTruncated: Boolean(res.rejectedTruncated),
+      data: normalized,
+    };
+  } catch (err) {
+    // Graceful fallback to sequential createLead only for old backends lacking /leads/import
+    if (err instanceof CampaignApiError && (err.status === 404 || err.status === 405)) {
+      const imported: CampaignLeadRecipient[] = [];
+      const rejected: RejectedLeadEntry[] = [];
+      for (const row of trimmedLeads) {
+        try {
+          const created = await createLead(row);
+          imported.push(created);
+        } catch (rowErr) {
+          const msg = rowErr instanceof Error ? rowErr.message : "Could not import contact";
+          const lower = msg.toLowerCase();
+          const reason: LeadRejectionReason = lower.includes("already") || lower.includes("duplicate")
+            ? "already_exists"
+            : lower.includes("disposable")
+              ? "disposable_domain"
+              : lower.includes("mx")
+                ? "no_mx_record"
+                : "invalid_syntax";
+          rejected.push({ email: row.email, reason, detail: msg });
+        }
+      }
+      return {
+        success: true,
+        totalReceived: trimmedLeads.length,
+        importedCount: imported.length,
+        rejectedCount: rejected.length,
+        rejectedPreview: rejected.slice(0, 200),
+        rejectedTruncated: rejected.length > 200,
+        data: imported,
+      };
+    }
+    throw err;
+  }
+}
+
+export async function validateEmails(
+  emails: string[]
+): Promise<ValidateEmailsResponse> {
+  const uniqueEmails = Array.from(
+    new Set(emails.map((e) => e.trim().toLowerCase()).filter(Boolean))
+  ).slice(0, 1000);
+
+  if (USE_MOCK) {
+    await waitMock(280);
+    const valid: string[] = [];
+    const invalid: ValidateEmailsResponse["invalid"] = [];
+    const roleAddresses: string[] = [];
+    for (const email of uniqueEmails) {
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        invalid.push({ email, code: "invalid_syntax", reason: "Invalid email syntax" });
+      } else {
+        valid.push(email);
+        if (isLocalRoleEmail(email)) roleAddresses.push(email);
+      }
+    }
+    return {
+      success: true,
+      summary: {
+        total: uniqueEmails.length,
+        valid: valid.length,
+        invalidSyntax: invalid.length,
+        noMx: 0,
+      },
+      disposableCount: 0,
+      roleAddresses,
+      valid,
+      invalid,
+    };
+  }
+
+  const res = await requestWithPrefixFallback("/validate-emails", {
+    method: "POST",
+    body: JSON.stringify({ emails: uniqueEmails }),
+  });
+
+  const rawSummary =
+    res.summary && typeof res.summary === "object"
+      ? (res.summary as Record<string, unknown>)
+      : {};
+  const valid = Array.isArray(res.valid)
+    ? res.valid.filter((x): x is string => typeof x === "string")
+    : [];
+  const roleAddresses = Array.isArray(res.roleAddresses)
+    ? res.roleAddresses.filter((x): x is string => typeof x === "string")
+    : [];
+  const rawInvalid = Array.isArray(res.invalid) ? res.invalid : [];
+  const invalid: ValidateEmailsResponse["invalid"] = rawInvalid
+    .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === "object"))
+    .map((item) => ({
+      email: pickString(item, ["email"], ""),
+      code: pickString(item, ["code"], "invalid_syntax"),
+      reason: pickString(item, ["reason"], "Invalid email"),
+      reasonCode: pickString(item, ["reasonCode"], "") || undefined,
+      dnsCode: pickString(item, ["dnsCode"], "") || undefined,
+      isRoleAddress: Boolean(item.isRoleAddress),
+    }));
+
+  return {
+    success: Boolean(res.success ?? true),
+    summary: {
+      total: typeof rawSummary.total === "number" ? rawSummary.total : uniqueEmails.length,
+      valid: typeof rawSummary.valid === "number" ? rawSummary.valid : valid.length,
+      invalidSyntax: typeof rawSummary.invalidSyntax === "number" ? rawSummary.invalidSyntax : 0,
+      noMx: typeof rawSummary.noMx === "number" ? rawSummary.noMx : 0,
+    },
+    disposableCount: typeof res.disposableCount === "number" ? res.disposableCount : 0,
+    roleAddresses,
+    valid,
+    invalid,
   };
 }
 

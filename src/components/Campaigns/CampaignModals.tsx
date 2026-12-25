@@ -628,17 +628,21 @@ export function AddContactModal({
       return;
     }
     setError(null);
-    await onConfirm({
-      name: name.trim(),
-      email: cleanedEmail,
-      businessName: businessName.trim() || "—",
-      source: source.trim() || "Manual Entry",
-      groups: selectedGroups,
-      website: website.trim() || undefined,
-      phone: phone.trim() || undefined,
-      location: location.trim() || undefined,
-      category: category.trim() || undefined,
-    });
+    try {
+      await onConfirm({
+        name: name.trim(),
+        email: cleanedEmail,
+        businessName: businessName.trim() || "—",
+        source: source.trim() || "Manual Entry",
+        groups: selectedGroups,
+        website: website.trim() || undefined,
+        phone: phone.trim() || undefined,
+        location: location.trim() || undefined,
+        category: category.trim() || undefined,
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not add contact.");
+    }
   };
 
   return (

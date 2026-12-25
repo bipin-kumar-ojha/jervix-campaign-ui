@@ -29,6 +29,7 @@ import {
   getCampaignHistory,
   getGroups,
   getLeads,
+  importLeads,
   isLeadSendable,
   setLeadBounceStatus,
   updateLead,
@@ -36,6 +37,7 @@ import {
   type CampaignHistoryRecord,
   type CampaignLeadRecipient,
   type ContactGroup,
+  type ImportLeadsResponse,
 } from "../services/emailCampaignApi";
 import {
   AddContactModal,
@@ -76,6 +78,23 @@ function getGroupDotColor(name: string): string {
   return GROUP_DOT_COLORS[hash % GROUP_DOT_COLORS.length];
 }
 
+function getRejectionBadge(reason: string): { label: string; tone: string } {
+  switch (reason) {
+    case "invalid_syntax":
+      return { label: "Invalid syntax", tone: "danger" };
+    case "disposable_domain":
+      return { label: "Disposable domain", tone: "danger" };
+    case "no_mx_record":
+      return { label: "No MX / Dead domain", tone: "danger" };
+    case "duplicate_in_file":
+      return { label: "Duplicate in file", tone: "warn" };
+    case "already_exists":
+      return { label: "Already exists", tone: "muted" };
+    default:
+      return { label: reason.replace(/_/g, " "), tone: "muted" };
+  }
+}
+
 export default function ContactsPage() {
   const navigate = useNavigate();
   const [leads, setLeads] = useState<CampaignLeadRecipient[]>([]);
@@ -86,7 +105,11 @@ export default function ContactsPage() {
   const [groupSort, setGroupSort] = useState<GroupSort>("count");
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
+  const [roleOnly, setRoleOnly] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+
+  const [importSummary, setImportSummary] = useState<ImportLeadsResponse | null>(null);
+  const [showRejectedDetails, setShowRejectedDetails] = useState(true);
 
   const [showAddModal, setShowAddModal] = useState(false);
   const [showGroupsModal, setShowGroupsModal] = useState(false);
@@ -200,6 +223,11 @@ export default function ContactsPage() {
     [scopedLeads]
   );
 
+  const scopedRoleCount = useMemo(
+    () => scopedLeads.filter((l) => Boolean(l.isRoleAddress)).length,
+    [scopedLeads]
+  );
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return scopedLeads.filter((l) => {
@@ -211,6 +239,7 @@ export default function ContactsPage() {
             : statusFilter === "unsubscribed"
               ? Boolean(l.unsubscribed) && !l.bounced
               : isLeadSendable(l);
+      const matchesRole = !roleOnly || Boolean(l.isRoleAddress);
       const matchesSearch =
         !q ||
         l.name.toLowerCase().includes(q) ||
@@ -222,10 +251,11 @@ export default function ContactsPage() {
         (l.phone || "").toLowerCase().includes(q) ||
         (l.location || "").toLowerCase().includes(q) ||
         (l.category || "").toLowerCase().includes(q) ||
+        (q === "role" && Boolean(l.isRoleAddress)) ||
         (l.groups || []).some((g) => g.toLowerCase().includes(q));
-      return matchesStatus && matchesSearch;
+      return matchesStatus && matchesRole && matchesSearch;
     });
-  }, [scopedLeads, statusFilter, search]);
+  }, [scopedLeads, statusFilter, roleOnly, search]);
 
   const selectableFiltered = useMemo(
     () => filtered.filter((l) => isLeadSendable(l)),
@@ -382,7 +412,8 @@ export default function ContactsPage() {
         }.`
       );
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not add contact.");
+      // Re-throw so AddContactModal displays backend 400 validation errors without closing
+      throw err instanceof Error ? err : new Error("Could not add contact.");
     } finally {
       setSaving(false);
     }
@@ -476,13 +507,14 @@ export default function ContactsPage() {
     assignedGroups: string[];
     rows?: CsvRecipientRow[];
   }) => {
-    const rows = (payload.rows ?? parseRecipientsCsv(payload.csvText)).filter((r) => r.valid);
+    const rows = payload.rows ?? parseRecipientsCsv(payload.csvText);
     if (rows.length === 0) {
-      setError("No valid email rows found in the CSV.");
+      setError("No rows found in the CSV.");
       return;
     }
 
     setImporting(true);
+    setError(null);
     try {
       const allGroupNames = new Set<string>(payload.assignedGroups);
       rows.forEach((r) => r.groups.forEach((g) => allGroupNames.add(g)));
@@ -490,44 +522,38 @@ export default function ContactsPage() {
         await ensureGroupExists(groupName);
       }
 
-      let addedCount = 0;
-      let skippedCount = 0;
-      const newLeads: CampaignLeadRecipient[] = [];
+      const batchPayload = rows.map((row) => ({
+        name: row.name,
+        email: row.email,
+        businessName: row.businessName,
+        source: "CSV Import",
+        groups: Array.from(new Set([...payload.assignedGroups, ...row.groups])),
+        website: row.website,
+        phone: row.phone,
+        location: row.location,
+        category: row.category,
+      }));
 
-      for (const row of rows) {
-        const mergedGroups = Array.from(
-          new Set([...payload.assignedGroups, ...row.groups])
-        );
-        try {
-          const created = await createLead({
-            name: row.name,
-            email: row.email,
-            businessName: row.businessName,
-            source: `CSV (${payload.fileName})`,
-            groups: mergedGroups,
-            website: row.website,
-            phone: row.phone,
-            location: row.location,
-            category: row.category,
-          });
-          newLeads.push(created);
-          addedCount += 1;
-        } catch {
-          skippedCount += 1;
-        }
+      const res = await importLeads(batchPayload);
+      setImportSummary(res);
+      setShowRejectedDetails(res.rejectedCount > 0);
+
+      if (res.data.length > 0) {
+        setLeads((prev) => {
+          const existingEmails = new Set(res.data.map((l) => l.email.toLowerCase()));
+          const kept = prev.filter((l) => !existingEmails.has(l.email.toLowerCase()));
+          return [...res.data, ...kept];
+        });
       }
 
-      if (newLeads.length > 0) {
-        setLeads((prev) => [...newLeads, ...prev]);
-      }
       setShowImportModal(false);
       showToast(
-        `Imported ${addedCount} contact${addedCount === 1 ? "" : "s"}${
-          payload.assignedGroups.length > 0
-            ? ` into ${payload.assignedGroups.join(", ")}`
-            : ""
-        }${skippedCount > 0 ? ` (${skippedCount} skipped/duplicate)` : ""}.`
+        `Imported ${res.importedCount} of ${res.totalReceived} contact${
+          res.totalReceived === 1 ? "" : "s"
+        }${res.rejectedCount > 0 ? ` (${res.rejectedCount} skipped)` : ""}.`
       );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Bulk CSV import failed.");
     } finally {
       setImporting(false);
     }
@@ -729,6 +755,95 @@ export default function ContactsPage() {
           </span>
         </button>
       </section>
+
+      {/* Bulk Import Validation Summary Panel */}
+      {importSummary && (
+        <div className="ct-shell" style={{ marginTop: "0.9rem" }}>
+          <section className="ct-import-summary" aria-label="CSV import summary">
+            <div className="ct-import-summary__head">
+              <div>
+                <strong>CSV Import Summary</strong>
+                <div className="ct-import-summary__stats">
+                  <span className="ct-imp-stat">
+                    Received: <strong>{importSummary.totalReceived}</strong>
+                  </span>
+                  <span className="ct-imp-stat ct-imp-stat--ok">
+                    Imported: <strong>{importSummary.importedCount}</strong>
+                  </span>
+                  <span
+                    className={`ct-imp-stat${
+                      importSummary.rejectedCount > 0 ? " ct-imp-stat--bad" : ""
+                    }`}
+                  >
+                    Skipped / Rejected: <strong>{importSummary.rejectedCount}</strong>
+                  </span>
+                </div>
+              </div>
+              <div style={{ display: "flex", gap: "0.45rem", alignItems: "center" }}>
+                {importSummary.rejectedPreview.length > 0 && (
+                  <button
+                    type="button"
+                    className="ec-btn ec-btn--ghost ec-btn--sm"
+                    onClick={() => setShowRejectedDetails((prev) => !prev)}
+                  >
+                    {showRejectedDetails ? "Hide skipped list" : "Show skipped list"}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="ct-icon-btn"
+                  onClick={() => setImportSummary(null)}
+                  aria-label="Dismiss import summary"
+                >
+                  <X size={14} />
+                </button>
+              </div>
+            </div>
+
+            {showRejectedDetails && importSummary.rejectedPreview.length > 0 && (
+              <div className="ct-import-summary__body">
+                {importSummary.rejectedTruncated && (
+                  <p className="ct-import-summary__note">
+                    Showing first 200 of {importSummary.rejectedCount} skipped emails.
+                  </p>
+                )}
+                <div className="ct-import-summary__table-wrap">
+                  <table className="ct-import-summary__table">
+                    <thead>
+                      <tr>
+                        <th>Email</th>
+                        <th>Reason</th>
+                        <th>Detail</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {importSummary.rejectedPreview.map((rej, idx) => {
+                        const badge = getRejectionBadge(rej.reason);
+                        return (
+                          <tr key={`${rej.email}-${idx}`}>
+                            <td style={{ fontWeight: 600 }}>{rej.email}</td>
+                            <td>
+                              <span className={`ct-rej-pill ct-rej-pill--${badge.tone}`}>
+                                {badge.label}
+                              </span>
+                            </td>
+                            <td>
+                              {rej.detail}
+                              {rej.dnsCode && (
+                                <span className="ct-dns-code">{rej.dnsCode}</span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+          </section>
+        </div>
+      )}
 
       {/* 2-Pane Scalable SaaS Workspace */}
       <div className="ct-shell">
@@ -1044,6 +1159,16 @@ export default function ContactsPage() {
               </div>
 
               <div className="ct-search-controls">
+                {scopedRoleCount > 0 && (
+                  <button
+                    type="button"
+                    className={`ct-role-filter${roleOnly ? " is-active" : ""}`}
+                    onClick={() => setRoleOnly((prev) => !prev)}
+                    title="Filter role-based inboxes (e.g. info@, care@, sales@)"
+                  >
+                    Role ({scopedRoleCount})
+                  </button>
+                )}
                 <div className="ct-search-wrap">
                   <Search size={14} />
                   <input
@@ -1173,7 +1298,17 @@ export default function ContactsPage() {
                               {lead.phone && <small>{lead.phone}</small>}
                             </div>
                           </td>
-                          <td style={{ whiteSpace: "nowrap" }}>{lead.email}</td>
+                          <td style={{ whiteSpace: "nowrap" }}>
+                            <span>{lead.email}</span>
+                            {lead.isRoleAddress && (
+                              <span
+                                className="ct-role-pill"
+                                title="Role-based inbox (e.g. info@, care@, sales@) — higher bounce risk if unverified"
+                              >
+                                Role
+                              </span>
+                            )}
+                          </td>
                           <td>
                             <div className="ct-cell-stack">
                               <strong>{lead.businessName}</strong>
