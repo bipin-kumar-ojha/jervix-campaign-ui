@@ -256,6 +256,12 @@ export function clearSession() {
   clearStoredSession();
 }
 
+function parseOptionalNumber(val: unknown): number | null {
+  if (val === undefined || val === null || val === "") return null;
+  const n = Number(val);
+  return Number.isFinite(n) ? n : null;
+}
+
 function normalizeUserPayment(raw: unknown, idx: number): UserPaymentRecord | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const r = raw as Record<string, unknown>;
@@ -264,28 +270,33 @@ function normalizeUserPayment(raw: unknown, idx: number): UserPaymentRecord | nu
     (typeof r.razorpayOrderId === "string" && r.razorpayOrderId) ||
     (typeof r.razorpay_order_id === "string" && r.razorpay_order_id) ||
     `order-${idx}`;
-  const rawAmt = Number(r.amount ?? 0);
-  const amount = Number.isFinite(rawAmt) ? rawAmt : 0;
+  const parsedAmt = parseOptionalNumber(r.amount);
+  const amount = parsedAmt !== null && parsedAmt >= 0 ? Math.round(parsedAmt) : 0;
   const rawPricing =
     r.pricing && typeof r.pricing === "object" && !Array.isArray(r.pricing)
       ? (r.pricing as Record<string, unknown>)
       : null;
-  const rawGst = Number(r.gstAmount ?? rawPricing?.gstAmount ?? NaN);
-  const rawGstRate = Number(r.gstRatePercent ?? rawPricing?.gstRatePercent ?? NaN);
-  const rawBase = Number(r.baseAmount ?? rawPricing?.baseAmount ?? NaN);
-  const gstAmount = Number.isFinite(rawGst)
-    ? Math.max(0, rawGst)
-    : amount === 58882
-      ? 8982
-      : 0;
-  const gstRatePercent = Number.isFinite(rawGstRate)
-    ? Math.max(0, rawGstRate)
-    : gstAmount > 0
-      ? 18
-      : 0;
-  const baseAmount = Number.isFinite(rawBase) && rawBase > 0
-    ? rawBase
-    : Math.max(0, amount - gstAmount);
+  const parsedGst = parseOptionalNumber(r.gstAmount ?? rawPricing?.gstAmount);
+  const parsedGstRate = parseOptionalNumber(
+    r.gstRatePercent ?? rawPricing?.gstRatePercent
+  );
+  const parsedBase = parseOptionalNumber(r.baseAmount ?? rawPricing?.baseAmount);
+  const gstAmount =
+    parsedGst !== null
+      ? Math.max(0, Math.round(parsedGst))
+      : amount === 58882
+        ? 8982
+        : 0;
+  const gstRatePercent =
+    parsedGstRate !== null
+      ? Math.max(0, parsedGstRate)
+      : gstAmount > 0
+        ? 18
+        : 0;
+  const baseAmount =
+    parsedBase !== null && parsedBase >= 0
+      ? Math.round(parsedBase)
+      : Math.max(0, amount - gstAmount);
 
   return {
     id:

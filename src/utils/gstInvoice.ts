@@ -477,7 +477,7 @@ export function buildGstInvoiceHtml(
         <strong>${escapeHtml(m.amountInWords)}</strong>
         ${
           m.hasGst
-            ? `<p style="margin-top:8px;font-size:11.5px;color:#64748b;">GST Breakup: CGST (${(m.gstRate / 2).toFixed(0)}%) ${escapeHtml(formatINR(m.cgstPaise))} + SGST (${(m.gstRate / 2).toFixed(0)}%) ${escapeHtml(formatINR(m.sgstPaise))} (or IGST ${m.gstRate}% ${escapeHtml(formatINR(m.gstPaise))} for inter-state supply).</p>`
+            ? `<p style="margin-top:8px;font-size:11.5px;color:#64748b;">GST Breakup: CGST (${Number.isInteger(m.gstRate / 2) ? m.gstRate / 2 : (m.gstRate / 2).toFixed(1)}%) ${escapeHtml(formatINR(m.cgstPaise))} + SGST (${Number.isInteger(m.gstRate / 2) ? m.gstRate / 2 : (m.gstRate / 2).toFixed(1)}%) ${escapeHtml(formatINR(m.sgstPaise))} (or IGST ${m.gstRate}% ${escapeHtml(formatINR(m.gstPaise))} for inter-state supply).</p>`
             : `<p style="margin-top:8px;font-size:11.5px;color:#64748b;">Pre-GST legacy order — no GST charged.</p>`
         }
       </div>

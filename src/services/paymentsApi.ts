@@ -135,6 +135,12 @@ function extractPaymentArray(data: Record<string, unknown>): Record<string, unkn
   );
 }
 
+function parseOptionalNumber(val: unknown): number | null {
+  if (val === undefined || val === null || val === "") return null;
+  const n = Number(val);
+  return Number.isFinite(n) ? n : null;
+}
+
 function normalizePaymentRecord(
   raw: Record<string, unknown>,
   idx: number
@@ -150,13 +156,14 @@ function normalizePaymentRecord(
     (typeof raw.razorpay_payment_id === "string" && raw.razorpay_payment_id) ||
     undefined;
 
-  const amountRupeesRaw = raw.amountInRupees ?? raw.amountRupees;
-  const rawAmount = Number(raw.amount ?? 0);
-  let amountPaise = PRO_TOTAL_AMOUNT_PAISE;
-  if (amountRupeesRaw !== undefined && Number.isFinite(Number(amountRupeesRaw))) {
-    amountPaise = Math.round(Number(amountRupeesRaw) * 100);
-  } else if (Number.isFinite(rawAmount) && rawAmount > 0) {
-    amountPaise = rawAmount >= 10000 ? rawAmount : Math.round(rawAmount * 100);
+  const parsedRupees = parseOptionalNumber(raw.amountInRupees ?? raw.amountRupees);
+  const parsedAmount = parseOptionalNumber(raw.amount);
+  let amountPaise = 0;
+  if (parsedRupees !== null && parsedRupees >= 0) {
+    amountPaise = Math.round(parsedRupees * 100);
+  } else if (parsedAmount !== null && parsedAmount >= 0) {
+    // Backend `amount` is always in paise (e.g., 118 for ₹1.18, 58882 for ₹588.82)
+    amountPaise = Math.round(parsedAmount);
   }
 
   const rawPricing =
@@ -164,34 +171,37 @@ function normalizePaymentRecord(
       ? (raw.pricing as Record<string, unknown>)
       : null;
 
-  const rawBase = Number(raw.baseAmount ?? rawPricing?.baseAmount ?? NaN);
-  const rawGst = Number(raw.gstAmount ?? rawPricing?.gstAmount ?? NaN);
-  const rawGstRate = Number(raw.gstRatePercent ?? rawPricing?.gstRatePercent ?? NaN);
+  const parsedBase = parseOptionalNumber(raw.baseAmount ?? rawPricing?.baseAmount);
+  const parsedGst = parseOptionalNumber(raw.gstAmount ?? rawPricing?.gstAmount);
+  const parsedGstRate = parseOptionalNumber(
+    raw.gstRatePercent ?? rawPricing?.gstRatePercent
+  );
 
-  const gstAmount = Number.isFinite(rawGst)
-    ? Math.max(0, rawGst)
-    : amountPaise === PRO_BASE_AMOUNT_PAISE
-      ? 0
+  const gstAmount =
+    parsedGst !== null
+      ? Math.max(0, Math.round(parsedGst))
       : amountPaise === PRO_TOTAL_AMOUNT_PAISE
         ? PRO_GST_AMOUNT_PAISE
         : 0;
-  const gstRatePercent = Number.isFinite(rawGstRate)
-    ? Math.max(0, rawGstRate)
-    : gstAmount > 0
-      ? PRO_GST_RATE_PERCENT
-      : 0;
-  const baseAmount = Number.isFinite(rawBase) && rawBase > 0
-    ? rawBase
-    : Math.max(0, amountPaise - gstAmount);
+  const gstRatePercent =
+    parsedGstRate !== null
+      ? Math.max(0, parsedGstRate)
+      : gstAmount > 0
+        ? PRO_GST_RATE_PERCENT
+        : 0;
+  const baseAmount =
+    parsedBase !== null && parsedBase >= 0
+      ? Math.round(parsedBase)
+      : Math.max(0, amountPaise - gstAmount);
 
   const pricing: PaymentPricingBreakdown = {
     baseAmount,
-    baseAmountINR: Number(rawPricing?.baseAmountINR ?? baseAmount / 100),
+    baseAmountINR: parseOptionalNumber(rawPricing?.baseAmountINR) ?? baseAmount / 100,
     gstRatePercent,
     gstAmount,
-    gstAmountINR: Number(rawPricing?.gstAmountINR ?? gstAmount / 100),
-    totalAmount: Number(rawPricing?.totalAmount ?? amountPaise),
-    totalAmountINR: Number(rawPricing?.totalAmountINR ?? amountPaise / 100),
+    gstAmountINR: parseOptionalNumber(rawPricing?.gstAmountINR) ?? gstAmount / 100,
+    totalAmount: parseOptionalNumber(rawPricing?.totalAmount) ?? amountPaise,
+    totalAmountINR: parseOptionalNumber(rawPricing?.totalAmountINR) ?? amountPaise / 100,
   };
 
   return {
@@ -299,13 +309,6 @@ export async function createSubscriptionOrder(): Promise<CreateOrderResponse> {
     (typeof body.key === "string" && body.key) ||
     (typeof res.data.keyId === "string" && res.data.keyId) ||
     "";
-  const rawAmt = Number(body.amount ?? res.data.amount ?? PRO_TOTAL_AMOUNT_PAISE);
-  const amount = Number.isFinite(rawAmt) && rawAmt > 0 ? rawAmt : PRO_TOTAL_AMOUNT_PAISE;
-  const currency =
-    (typeof body.currency === "string" && body.currency) ||
-    (typeof res.data.currency === "string" && res.data.currency) ||
-    "INR";
-
   const rawPricing =
     (body.pricing && typeof body.pricing === "object" && !Array.isArray(body.pricing)
       ? (body.pricing as Record<string, unknown>)
@@ -314,15 +317,42 @@ export async function createSubscriptionOrder(): Promise<CreateOrderResponse> {
       ? (res.data.pricing as Record<string, unknown>)
       : null);
 
-  const baseAmount = Number(
-    body.baseAmount ?? res.data.baseAmount ?? rawPricing?.baseAmount ?? PRO_BASE_AMOUNT_PAISE
+  const parsedAmt = parseOptionalNumber(
+    body.amount ?? res.data.amount ?? rawPricing?.totalAmount
   );
-  const gstRatePercent = Number(
-    body.gstRatePercent ?? res.data.gstRatePercent ?? rawPricing?.gstRatePercent ?? PRO_GST_RATE_PERCENT
+  const amount =
+    parsedAmt !== null && parsedAmt > 0 ? Math.round(parsedAmt) : PRO_TOTAL_AMOUNT_PAISE;
+  const currency =
+    (typeof body.currency === "string" && body.currency) ||
+    (typeof res.data.currency === "string" && res.data.currency) ||
+    "INR";
+
+  const parsedGst = parseOptionalNumber(
+    body.gstAmount ?? res.data.gstAmount ?? rawPricing?.gstAmount
   );
-  const gstAmount = Number(
-    body.gstAmount ?? res.data.gstAmount ?? rawPricing?.gstAmount ?? PRO_GST_AMOUNT_PAISE
+  const parsedGstRate = parseOptionalNumber(
+    body.gstRatePercent ?? res.data.gstRatePercent ?? rawPricing?.gstRatePercent
   );
+  const parsedBase = parseOptionalNumber(
+    body.baseAmount ?? res.data.baseAmount ?? rawPricing?.baseAmount
+  );
+
+  const gstAmount =
+    parsedGst !== null
+      ? Math.max(0, Math.round(parsedGst))
+      : amount === PRO_TOTAL_AMOUNT_PAISE
+        ? PRO_GST_AMOUNT_PAISE
+        : 0;
+  const gstRatePercent =
+    parsedGstRate !== null
+      ? Math.max(0, parsedGstRate)
+      : gstAmount > 0
+        ? PRO_GST_RATE_PERCENT
+        : 0;
+  const baseAmount =
+    parsedBase !== null && parsedBase >= 0
+      ? Math.round(parsedBase)
+      : Math.max(0, amount - gstAmount);
 
   if (!orderId || !keyId) {
     throw new Error("Payment order response is missing Razorpay orderId or keyId.");
@@ -336,12 +366,12 @@ export async function createSubscriptionOrder(): Promise<CreateOrderResponse> {
     gstAmount,
     pricing: {
       baseAmount,
-      baseAmountINR: Number(rawPricing?.baseAmountINR ?? baseAmount / 100),
+      baseAmountINR: parseOptionalNumber(rawPricing?.baseAmountINR) ?? baseAmount / 100,
       gstRatePercent,
       gstAmount,
-      gstAmountINR: Number(rawPricing?.gstAmountINR ?? gstAmount / 100),
-      totalAmount: Number(rawPricing?.totalAmount ?? amount),
-      totalAmountINR: Number(rawPricing?.totalAmountINR ?? amount / 100),
+      gstAmountINR: parseOptionalNumber(rawPricing?.gstAmountINR) ?? gstAmount / 100,
+      totalAmount: parseOptionalNumber(rawPricing?.totalAmount) ?? amount,
+      totalAmountINR: parseOptionalNumber(rawPricing?.totalAmountINR) ?? amount / 100,
     },
     currency,
     keyId,
@@ -666,24 +696,29 @@ function normalizeAdminPaymentRow(
       ? (raw.pricing as Record<string, unknown>)
       : null;
 
-  const amount = Number(raw.amount ?? 0);
-  const rawGst = Number(raw.gstAmount ?? rawPricing?.gstAmount ?? NaN);
-  const rawGstRate = Number(raw.gstRatePercent ?? rawPricing?.gstRatePercent ?? NaN);
-  const rawBase = Number(raw.baseAmount ?? rawPricing?.baseAmount ?? NaN);
+  const parsedAmount = parseOptionalNumber(raw.amount);
+  const amount = parsedAmount !== null && parsedAmount >= 0 ? Math.round(parsedAmount) : 0;
+  const parsedGst = parseOptionalNumber(raw.gstAmount ?? rawPricing?.gstAmount);
+  const parsedGstRate = parseOptionalNumber(
+    raw.gstRatePercent ?? rawPricing?.gstRatePercent
+  );
+  const parsedBase = parseOptionalNumber(raw.baseAmount ?? rawPricing?.baseAmount);
 
-  const gstAmount = Number.isFinite(rawGst)
-    ? Math.max(0, rawGst)
-    : amount === PRO_TOTAL_AMOUNT_PAISE
-      ? PRO_GST_AMOUNT_PAISE
-      : 0;
-  const gstRatePercent = Number.isFinite(rawGstRate)
-    ? Math.max(0, rawGstRate)
-    : gstAmount > 0
-      ? PRO_GST_RATE_PERCENT
-      : 0;
+  const gstAmount =
+    parsedGst !== null
+      ? Math.max(0, Math.round(parsedGst))
+      : amount === PRO_TOTAL_AMOUNT_PAISE
+        ? PRO_GST_AMOUNT_PAISE
+        : 0;
+  const gstRatePercent =
+    parsedGstRate !== null
+      ? Math.max(0, parsedGstRate)
+      : gstAmount > 0
+        ? PRO_GST_RATE_PERCENT
+        : 0;
   const baseAmount =
-    Number.isFinite(rawBase) && rawBase > 0
-      ? rawBase
+    parsedBase !== null && parsedBase >= 0
+      ? Math.round(parsedBase)
       : Math.max(0, amount - gstAmount);
 
   const userObj =

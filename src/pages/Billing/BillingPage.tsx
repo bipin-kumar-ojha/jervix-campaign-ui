@@ -21,12 +21,14 @@ import {
 } from "../../services/authApi";
 import {
   createSubscriptionOrder,
+  DEFAULT_PRO_PRICING,
   formatPaymentAmount,
   formatPlanName,
   getPaymentHistory,
   reconcileOwnPayment,
   verifySubscriptionPayment,
   type PaymentHistoryRecord,
+  type PaymentPricingBreakdown,
 } from "../../services/paymentsApi";
 import { loadRazorpayScript } from "../../utils/loadRazorpay";
 import { USE_MOCK } from "../../services/httpClient";
@@ -95,6 +97,9 @@ export default function BillingPage() {
   const [payments, setPayments] = useState<PaymentHistoryRecord[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [activeInvoice, setActiveInvoice] = useState<GstInvoiceData | null>(null);
+  const [checkoutPricing, setCheckoutPricing] = useState<PaymentPricingBreakdown>(
+    DEFAULT_PRO_PRICING
+  );
 
   useEffect(() => {
     if (state?.notice) {
@@ -153,6 +158,21 @@ export default function BillingPage() {
 
     try {
       const order = await createSubscriptionOrder();
+      if (order.pricing) {
+        setCheckoutPricing(order.pricing);
+      } else {
+        const base = order.baseAmount ?? Math.max(0, order.amount - (order.gstAmount ?? 0));
+        const gst = order.gstAmount ?? 0;
+        setCheckoutPricing({
+          baseAmount: base,
+          baseAmountINR: base / 100,
+          gstRatePercent: order.gstRatePercent ?? (gst > 0 ? 18 : 0),
+          gstAmount: gst,
+          gstAmountINR: gst / 100,
+          totalAmount: order.amount,
+          totalAmountINR: order.amount / 100,
+        });
+      }
 
       if (USE_MOCK) {
         setVerifying(true);
@@ -438,7 +458,11 @@ export default function BillingPage() {
                 </div>
                 <div className="bill-price">
                   <span className="bill-price__currency">₹</span>
-                  <strong>499</strong>
+                  <strong>
+                    {Number.isInteger(checkoutPricing.baseAmount / 100)
+                      ? String(checkoutPricing.baseAmount / 100)
+                      : (checkoutPricing.baseAmount / 100).toFixed(2)}
+                  </strong>
                   <span className="bill-price__period">/ month</span>
                 </div>
               </div>
@@ -446,15 +470,17 @@ export default function BillingPage() {
               <div className="bill-summary-lines">
                 <div>
                   <span>Membership (30 days)</span>
-                  <strong>₹499.00</strong>
+                  <strong>{formatPaymentAmount(checkoutPricing.baseAmount)}</strong>
                 </div>
-                <div>
-                  <span>GST (18%)</span>
-                  <strong>₹89.82</strong>
-                </div>
+                {checkoutPricing.gstAmount > 0 && (
+                  <div>
+                    <span>GST ({checkoutPricing.gstRatePercent}%)</span>
+                    <strong>{formatPaymentAmount(checkoutPricing.gstAmount)}</strong>
+                  </div>
+                )}
                 <div className="bill-summary-total">
                   <span>Total Payable</span>
-                  <strong>₹588.82</strong>
+                  <strong>{formatPaymentAmount(checkoutPricing.totalAmount)}</strong>
                 </div>
                 <div>
                   <span>Account</span>
@@ -500,8 +526,8 @@ export default function BillingPage() {
                     : paying
                       ? "Opening Razorpay..."
                       : hasActive
-                        ? "Renew Membership — ₹588.82"
-                        : "Activate Workspace — ₹588.82"}
+                        ? `Renew Membership — ${formatPaymentAmount(checkoutPricing.totalAmount)}`
+                        : `Activate Workspace — ${formatPaymentAmount(checkoutPricing.totalAmount)}`}
                 </span>
                 {!paying && !verifying && <ArrowRight size={16} />}
               </button>
