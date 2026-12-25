@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
+  AlertTriangle,
   Check,
   Code2,
   FileSpreadsheet,
   FolderKanban,
+  Gauge,
   Monitor,
   Plus,
   RefreshCw,
@@ -17,18 +19,22 @@ import {
   Users,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
+import { isSuperAdminAccount } from "../services/authApi";
 import {
   isSubscriptionRequiredError,
 } from "../services/httpClient";
 import {
   applyBounceSuppression,
   applyPreviewMergeTags,
+  DEFAULT_DAILY_EMAIL_LIMIT,
   deleteTemplate,
   getCampaignHistory,
   getCampaignHistoryById,
+  getCampaignQuota,
   getGroups,
   getLeads,
   getTemplates,
+  isDailyLimitExceededError,
   isLeadSendable,
   saveTemplate,
   sendCampaign,
@@ -38,6 +44,7 @@ import {
   validateEmails,
   type CampaignHistoryRecord,
   type CampaignLeadRecipient,
+  type CampaignQuota,
   type ContactGroup,
   type EmailTemplate,
   type ValidateEmailsResponse,
@@ -131,6 +138,9 @@ export default function CampaignsPage() {
 
   const [toast, setToast] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [quota, setQuota] = useState<CampaignQuota | null>(null);
+
+  const isSuperAdmin = isSuperAdminAccount(user);
 
   const subjectInputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -158,6 +168,9 @@ export default function CampaignsPage() {
       setLeads(processedLeads);
       setTemplates(fetchedTemplates);
       setHistory(fetchedHistory);
+      void getCampaignQuota(fetchedHistory, DEFAULT_DAILY_EMAIL_LIMIT, {
+        isSuperAdmin,
+      }).then(setQuota);
 
       const merged = new Map<string, ContactGroup>();
       fetchedGroups.forEach((g) => merged.set(g.name.toLowerCase(), g));
@@ -206,7 +219,7 @@ export default function CampaignsPage() {
     } finally {
       setLoading(false);
     }
-  }, [requestedGroup, requestedLeadIds, requestedTemplateId, notify]);
+  }, [requestedGroup, requestedLeadIds, requestedTemplateId, notify, isSuperAdmin]);
 
   useEffect(() => {
     void loadData();
@@ -478,6 +491,19 @@ export default function CampaignsPage() {
     }
   };
 
+  const refreshQuota = useCallback(
+    async (latestHistory?: CampaignHistoryRecord[]) => {
+      const updated = await getCampaignQuota(
+        latestHistory || history,
+        DEFAULT_DAILY_EMAIL_LIMIT,
+        { isSuperAdmin }
+      );
+      setQuota(updated);
+      return updated;
+    },
+    [history, isSuperAdmin]
+  );
+
   const handleSendTest = async (testEmail: string) => {
     setSendingTest(true);
     try {
@@ -490,11 +516,18 @@ export default function CampaignsPage() {
       });
       setShowTestModal(false);
       notify(res.message);
+      void refreshQuota();
     } catch (err) {
       if (isSubscriptionRequiredError(err)) {
         setShowTestModal(false);
         setErrorMsg(err.message);
         navigate("/billing", { replace: true, state: { notice: err.message } });
+        return;
+      }
+      if (isDailyLimitExceededError(err)) {
+        setShowTestModal(false);
+        setErrorMsg(err instanceof Error ? err.message : "Daily sending limit reached.");
+        void refreshQuota();
         return;
       }
       setErrorMsg(err instanceof Error ? err.message : "Could not send test email.");
@@ -531,15 +564,23 @@ export default function CampaignsPage() {
         htmlContent,
         recipients,
       });
-      setHistory((prev) => [created, ...prev]);
+      const nextHistory = [created, ...history];
+      setHistory(nextHistory);
       setShowLaunchModal(false);
       setActiveHistoryRecord(created);
       notify(`Sent "${created.campaignTitle}" to ${created.total} contacts!`);
+      void refreshQuota(nextHistory);
     } catch (err) {
       if (isSubscriptionRequiredError(err)) {
         setShowLaunchModal(false);
         setErrorMsg(err.message);
         navigate("/billing", { replace: true, state: { notice: err.message } });
+        return;
+      }
+      if (isDailyLimitExceededError(err)) {
+        setShowLaunchModal(false);
+        setErrorMsg(err instanceof Error ? err.message : "Daily sending limit reached.");
+        void refreshQuota();
         return;
       }
       setErrorMsg(err instanceof Error ? err.message : "Failed to send campaign.");
@@ -1278,6 +1319,70 @@ export default function CampaignsPage() {
                   </div>
 
                   <div className="vs-send-box">
+                    {quota && (() => {
+                      const showBrevo =
+                        isSuperAdmin &&
+                        (quota.source === "brevo" || quota.source === "history");
+                      const isWarmup = !isSuperAdmin && Boolean(quota.isWarmup);
+                      const overWarmup =
+                        isWarmup && recipients.length > quota.remainingToday;
+                      const warmupEndStr = quota.warmupEndsAt
+                        ? new Date(quota.warmupEndsAt).toLocaleString("en-IN", {
+                            day: "2-digit",
+                            month: "short",
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })
+                        : null;
+
+                      return (
+                        <>
+                          <div
+                            className={`vs-quota-pill${
+                              isWarmup ? " is-warmup" : showBrevo ? " is-admin" : ""
+                            }`}
+                          >
+                            <Gauge size={14} />
+                            <span>
+                              {showBrevo ? (
+                                <>
+                                  <strong>Brevo Credits Left:</strong>{" "}
+                                  {quota.remainingToday} / {quota.dailyLimit}
+                                  {quota.planType ? ` (${quota.planType})` : ""}
+                                </>
+                              ) : isWarmup ? (
+                                <>
+                                  <strong>New Account Daily Limit:</strong>{" "}
+                                  {quota.usedToday} / {quota.dailyLimit} sent today (
+                                  {quota.remainingToday} remaining)
+                                  {warmupEndStr ? ` · lifts ${warmupEndStr}` : ""}
+                                </>
+                              ) : (
+                                <>
+                                  <strong>Today&rsquo;s Sending Usage:</strong>{" "}
+                                  {quota.usedToday} / {quota.dailyLimit} sent today (
+                                  {quota.remainingToday} remaining)
+                                </>
+                              )}
+                            </span>
+                          </div>
+
+                          {overWarmup && (
+                            <div className="vs-warmup-alert" role="alert">
+                              <AlertTriangle size={15} />
+                              <span>
+                                You can send only{" "}
+                                <strong>{quota.remainingToday}</strong> more email(s)
+                                today during your 2-day new account warm-up (max{" "}
+                                {quota.dailyLimit}/day). Reduce your selection or send
+                                in smaller batches.
+                              </span>
+                            </div>
+                          )}
+                        </>
+                      );
+                    })()}
+
                     <button
                       type="button"
                       className="vs-btn vs-btn--primary vs-btn--lg"

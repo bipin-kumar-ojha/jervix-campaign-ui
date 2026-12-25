@@ -14,20 +14,21 @@ import {
   UserX,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
+import { isSuperAdminAccount } from "../services/authApi";
 import {
   buildUnsubscribedEntries,
   DEFAULT_DAILY_EMAIL_LIMIT,
-  getBrevoQuota,
   getCampaignHistory,
   getCampaignHistoryById,
+  getCampaignQuota,
   getGroups,
   getLeads,
   getTemplates,
   syncAllCampaignStatuses,
   syncCampaignStatus,
-  type BrevoQuota,
   type CampaignHistoryRecord,
   type CampaignLeadRecipient,
+  type CampaignQuota,
   type ContactGroup,
   type EmailTemplate,
 } from "../services/emailCampaignApi";
@@ -517,12 +518,13 @@ function DashboardSkeleton() {
 
 export default function DashboardPage() {
   const { user } = useAuth();
+  const isSuperAdmin = isSuperAdminAccount(user);
   const [leads, setLeads] = useState<CampaignLeadRecipient[]>([]);
   const [groups, setGroups] = useState<ContactGroup[]>([]);
   const [templates, setTemplates] = useState<EmailTemplate[]>([]);
   const [history, setHistory] = useState<CampaignHistoryRecord[]>([]);
   const [visits, setVisits] = useState<OfflineVisit[]>([]);
-  const [quota, setQuota] = useState<BrevoQuota | null>(null);
+  const [quota, setQuota] = useState<CampaignQuota | null>(null);
   const [refreshingQuota, setRefreshingQuota] = useState(false);
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState<string | null>(null);
@@ -555,14 +557,18 @@ export default function DashboardPage() {
       setTemplates(fetchedTemplates);
       setHistory(fetchedCampaigns);
       setVisits(visitsRes.visits);
-      const fetchedQuota = await getBrevoQuota(fetchedCampaigns, DEFAULT_DAILY_EMAIL_LIMIT);
+      const fetchedQuota = await getCampaignQuota(
+        fetchedCampaigns,
+        DEFAULT_DAILY_EMAIL_LIMIT,
+        { isSuperAdmin }
+      );
       setQuota(fetchedQuota);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to load workspace metrics.");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [isSuperAdmin]);
 
   useEffect(() => {
     void loadOverview();
@@ -753,7 +759,11 @@ export default function DashboardPage() {
     try {
       const result = await syncAllCampaignStatuses();
       setHistory(result.records);
-      const updatedQuota = await getBrevoQuota(result.records, DEFAULT_DAILY_EMAIL_LIMIT);
+      const updatedQuota = await getCampaignQuota(
+        result.records,
+        DEFAULT_DAILY_EMAIL_LIMIT,
+        { isSuperAdmin }
+      );
       setQuota(updatedQuota);
       setNotice(result.message);
     } catch (err) {
@@ -766,7 +776,11 @@ export default function DashboardPage() {
   const handleRefreshQuota = async () => {
     setRefreshingQuota(true);
     try {
-      const updatedQuota = await getBrevoQuota(history, DEFAULT_DAILY_EMAIL_LIMIT);
+      const updatedQuota = await getCampaignQuota(
+        history,
+        DEFAULT_DAILY_EMAIL_LIMIT,
+        { isSuperAdmin }
+      );
       setQuota(updatedQuota);
     } finally {
       setRefreshingQuota(false);
@@ -803,19 +817,39 @@ export default function DashboardPage() {
 
   const firstName = user?.name?.trim().split(/\s+/)[0] || "there";
   const dueFollowUps = followUpStats.overdue + followUpStats.today;
-  const effectiveQuota: BrevoQuota = quota || {
+  const effectiveQuota: CampaignQuota = quota || {
     dailyLimit: DEFAULT_DAILY_EMAIL_LIMIT,
     usedToday: 0,
     remainingToday: DEFAULT_DAILY_EMAIL_LIMIT,
-    source: "history",
+    source: isSuperAdmin ? "history" : "workspace",
+    isWarmup: false,
     updatedAt: new Date().toISOString(),
   };
+  const showBrevoQuota =
+    isSuperAdmin &&
+    (effectiveQuota.source === "brevo" || effectiveQuota.source === "history");
+  const isWarmupActive = !isSuperAdmin && Boolean(effectiveQuota.isWarmup);
+  const warmupEndsLabel = effectiveQuota.warmupEndsAt
+    ? new Date(effectiveQuota.warmupEndsAt).toLocaleString("en-IN", {
+        day: "2-digit",
+        month: "short",
+        hour: "2-digit",
+        minute: "2-digit",
+      })
+    : null;
   const quotaUsedPct = Math.min(
     100,
     Math.round((effectiveQuota.usedToday / Math.max(1, effectiveQuota.dailyLimit)) * 100)
   );
-  const quotaTone =
-    quotaUsedPct >= 95 ? "danger" : quotaUsedPct >= 75 ? "warn" : "ok";
+  const quotaTone = isWarmupActive
+    ? quotaUsedPct >= 95
+      ? "danger"
+      : "warn"
+    : quotaUsedPct >= 95
+      ? "danger"
+      : quotaUsedPct >= 75
+        ? "warn"
+        : "ok";
 
   return (
     <main className="dash-page">
@@ -864,7 +898,12 @@ export default function DashboardPage() {
                   <b>{dueFollowUps}</b> follow-up{dueFollowUps === 1 ? "" : "s"} due
                 </Link>
                 <span className={`dash-header__stat-pill dash-header__stat-pill--${quotaTone}`}>
-                  <b>{effectiveQuota.remainingToday}</b> / {effectiveQuota.dailyLimit} emails left today
+                  <b>{effectiveQuota.remainingToday}</b> / {effectiveQuota.dailyLimit}{" "}
+                  {showBrevoQuota
+                    ? "Brevo credits left"
+                    : isWarmupActive
+                      ? "left today (warm-up)"
+                      : "left today"}
                 </span>
               </>
             )}
@@ -928,43 +967,78 @@ export default function DashboardPage() {
         <DashboardSkeleton />
       ) : (
         <div className="dash-fade-in" style={{ display: "grid", gap: "1.15rem" }}>
-      {/* Daily Brevo Email Quota Strip */}
-      <section className={`dash-quota-card dash-quota-card--${quotaTone}`} aria-label="Daily Brevo email limit">
+      {/* Daily Sending Quota Strip (Brevo credits visible strictly to Super Admin) */}
+      <section
+        className={`dash-quota-card dash-quota-card--${quotaTone}`}
+        aria-label={
+          showBrevoQuota
+            ? "Brevo credits left"
+            : isWarmupActive
+              ? "New account daily limit"
+              : "Today's sending usage"
+        }
+      >
         <div className="dash-quota-card__info">
           <span className={`dash-quota-card__icon dash-quota-card__icon--${quotaTone}`}>
             <Gauge size={18} />
           </span>
           <div className="dash-quota-card__copy">
             <div className="dash-quota-card__title-row">
-              <strong>Daily Brevo Email Limit</strong>
+              <strong>
+                {showBrevoQuota
+                  ? "Brevo Credits Left"
+                  : isWarmupActive
+                    ? "New Account Daily Limit"
+                    : "Today's Sending Usage"}
+              </strong>
               <span
                 className={`dash-quota-badge ${
-                  effectiveQuota.source === "brevo"
+                  showBrevoQuota && effectiveQuota.source === "brevo"
                     ? "dash-quota-badge--live"
-                    : "dash-quota-badge--calc"
+                    : isWarmupActive
+                      ? "dash-quota-badge--warn"
+                      : "dash-quota-badge--calc"
                 }`}
               >
-                {effectiveQuota.source === "brevo"
-                  ? "Live from Brevo"
-                  : effectiveQuota.source === "local"
-                    ? "Demo mode"
-                    : "Est. from today's sends"}
+                {showBrevoQuota
+                  ? effectiveQuota.source === "brevo"
+                    ? effectiveQuota.planType
+                      ? `Live · ${effectiveQuota.planType}`
+                      : "Live from Brevo"
+                    : "Est. from today's sends"
+                  : isWarmupActive
+                    ? `${effectiveQuota.warmupDays || 2}-day warm-up`
+                    : effectiveQuota.source === "local"
+                      ? "Demo mode"
+                      : "Workspace limit"}
               </span>
             </div>
             <p>
-              <b>{effectiveQuota.usedToday}</b> sent today &middot; {quotaUsedPct}% of{" "}
-              <b>{effectiveQuota.dailyLimit}</b> daily quota used
+              <b>
+                {effectiveQuota.usedToday} / {effectiveQuota.dailyLimit}
+              </b>{" "}
+              sent today ({effectiveQuota.remainingToday} remaining)
               {effectiveQuota.resetsAt
                 ? ` · Resets ${new Date(effectiveQuota.resetsAt).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}`
                 : " · Resets daily"}
             </p>
+            {isWarmupActive && (
+              <p className="dash-quota-warmup-note">
+                Up to {effectiveQuota.dailyLimit} emails/day for your first{" "}
+                {effectiveQuota.warmupDays || 2} days
+                {warmupEndsLabel
+                  ? ` — resets automatically on ${warmupEndsLabel}`
+                  : " — lifts automatically after warm-up"}
+                .
+              </p>
+            )}
           </div>
         </div>
 
         <div className="dash-quota-card__meter">
           <div className="dash-quota-card__numbers">
             <strong>{effectiveQuota.remainingToday}</strong>
-            <span>left today</span>
+            <span>{showBrevoQuota ? "credits left" : "remaining"}</span>
           </div>
           <div
             className="dash-quota-track"

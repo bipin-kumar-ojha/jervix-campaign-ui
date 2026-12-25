@@ -292,21 +292,35 @@ export async function verifySubscriptionPayment(
   }
 
   const body = unwrapPayload(res.data);
+  const sub =
+    res.data.subscription && typeof res.data.subscription === "object"
+      ? (res.data.subscription as Record<string, unknown>)
+      : {};
+  const pay =
+    res.data.payment && typeof res.data.payment === "object"
+      ? (res.data.payment as Record<string, unknown>)
+      : {};
+  const pickStr = (key: string): string | undefined => {
+    const val = res.data[key] ?? sub[key] ?? body[key] ?? pay[key];
+    return typeof val === "string" && val.trim() ? val.trim() : undefined;
+  };
+  const rawHasActive =
+    res.data.hasActiveSubscription ??
+    sub.hasActiveSubscription ??
+    body.hasActiveSubscription;
+
   return {
     success: res.data.success !== false,
     message:
       (typeof res.data.message === "string" && res.data.message.trim()) ||
       (typeof body.message === "string" && body.message.trim()) ||
       "Payment verified! JervixMail Pro is now active.",
-    plan: typeof body.plan === "string" ? body.plan : undefined,
-    subscriptionStatus:
-      typeof body.subscriptionStatus === "string" ? body.subscriptionStatus : undefined,
-    planStartedAt: typeof body.planStartedAt === "string" ? body.planStartedAt : undefined,
-    planValidTill: typeof body.planValidTill === "string" ? body.planValidTill : undefined,
+    plan: pickStr("plan"),
+    subscriptionStatus: pickStr("subscriptionStatus"),
+    planStartedAt: pickStr("planStartedAt"),
+    planValidTill: pickStr("planValidTill"),
     hasActiveSubscription:
-      typeof body.hasActiveSubscription === "boolean"
-        ? body.hasActiveSubscription
-        : undefined,
+      typeof rawHasActive === "boolean" ? rawHasActive : undefined,
   };
 }
 

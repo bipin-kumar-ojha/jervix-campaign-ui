@@ -10,15 +10,20 @@ let cachedPrefix: string | null = null;
 
 export const DEFAULT_DAILY_EMAIL_LIMIT = 300;
 
-export interface BrevoQuota {
+export interface CampaignQuota {
   dailyLimit: number;
   usedToday: number;
   remainingToday: number;
-  source: "brevo" | "history" | "local";
+  source: "brevo" | "history" | "warmup" | "workspace" | "local";
   planType?: string;
+  isWarmup?: boolean;
+  warmupDays?: number;
+  warmupEndsAt?: string | null;
   resetsAt?: string;
   updatedAt: string;
 }
+
+export type BrevoQuota = CampaignQuota;
 
 export type CampaignStatus = "Draft" | "Sending" | "Completed";
 
@@ -1405,11 +1410,19 @@ function normalizeHistoryRecord(raw: unknown, idx: number): CampaignHistoryRecor
 
 class CampaignApiError extends Error {
   status: number;
-  constructor(message: string, status: number) {
+  code?: string;
+  constructor(message: string, status: number, code?: string) {
     super(message);
     this.name = "CampaignApiError";
     this.status = status;
+    this.code = code;
   }
+}
+
+export function isDailyLimitExceededError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const rec = err as { status?: unknown; code?: unknown };
+  return rec.status === 429 || rec.code === "DAILY_LIMIT_EXCEEDED";
 }
 
 async function requestWithPrefixFallback(
@@ -1438,7 +1451,13 @@ async function requestWithPrefixFallback(
         continue;
       }
 
-      throw new CampaignApiError(res.errorMessage || "Campaign request failed.", res.status);
+      const errCode =
+        typeof res.data.code === "string" ? res.data.code : undefined;
+      throw new CampaignApiError(
+        res.errorMessage || "Campaign request failed.",
+        res.status,
+        errCode
+      );
     } catch (err) {
       if (isSubscriptionRequiredError(err)) {
         throw err;
@@ -2612,8 +2631,9 @@ function pickFiniteNumber(
 
 export function computeQuotaFromHistory(
   history: CampaignHistoryRecord[],
-  dailyLimit = DEFAULT_DAILY_EMAIL_LIMIT
-): BrevoQuota {
+  dailyLimit = DEFAULT_DAILY_EMAIL_LIMIT,
+  options?: { isSuperAdmin?: boolean }
+): CampaignQuota {
   const todayStamp = getLocalDayStamp(new Date().toISOString());
   const usedToday = history.reduce((sum, item) => {
     if (getLocalDayStamp(item.date) !== todayStamp) return sum;
@@ -2623,17 +2643,20 @@ export function computeQuotaFromHistory(
     dailyLimit,
     usedToday,
     remainingToday: Math.max(0, dailyLimit - usedToday),
-    source: USE_MOCK ? "local" : "history",
+    source: USE_MOCK ? "local" : options?.isSuperAdmin ? "history" : "workspace",
+    isWarmup: false,
+    warmupEndsAt: null,
     updatedAt: new Date().toISOString(),
   };
 }
 
-export async function getBrevoQuota(
+export async function getCampaignQuota(
   historyFallback: CampaignHistoryRecord[] = [],
-  dailyLimitFallback = DEFAULT_DAILY_EMAIL_LIMIT
-): Promise<BrevoQuota> {
+  dailyLimitFallback = DEFAULT_DAILY_EMAIL_LIMIT,
+  options?: { isSuperAdmin?: boolean }
+): Promise<CampaignQuota> {
   if (USE_MOCK) {
-    return computeQuotaFromHistory(historyFallback, dailyLimitFallback);
+    return computeQuotaFromHistory(historyFallback, dailyLimitFallback, options);
   }
 
   try {
@@ -2668,28 +2691,54 @@ export async function getBrevoQuota(
         ? Math.max(0, rawUsed)
         : rawRemaining !== undefined
           ? Math.max(0, limit - rawRemaining)
-          : computeQuotaFromHistory(historyFallback, limit).usedToday;
+          : computeQuotaFromHistory(historyFallback, limit, options).usedToday;
 
     const remainingToday =
       rawRemaining !== undefined
         ? Math.max(0, rawRemaining)
         : Math.max(0, limit - usedToday);
 
-    const sourceRaw = pickString(obj, ["source"], "brevo").toLowerCase();
-    const source: BrevoQuota["source"] =
-      sourceRaw === "history" || sourceRaw === "local" ? sourceRaw : "brevo";
+    const sourceRaw = pickString(obj, ["source"], "").toLowerCase();
+    const isWarmup =
+      typeof obj.isWarmup === "boolean"
+        ? obj.isWarmup
+        : sourceRaw === "warmup";
+    const source: CampaignQuota["source"] =
+      sourceRaw === "brevo" ||
+      sourceRaw === "history" ||
+      sourceRaw === "warmup" ||
+      sourceRaw === "workspace" ||
+      sourceRaw === "local"
+        ? sourceRaw
+        : isWarmup
+          ? "warmup"
+          : options?.isSuperAdmin
+            ? "brevo"
+            : "workspace";
+
+    const warmupEndsAt =
+      typeof obj.warmupEndsAt === "string" && obj.warmupEndsAt.trim()
+        ? obj.warmupEndsAt.trim()
+        : null;
 
     return {
       dailyLimit: Math.max(1, limit),
       usedToday,
       remainingToday,
       source,
-      planType: pickString(obj, ["planType", "plan"], "") || undefined,
+      planType: options?.isSuperAdmin
+        ? pickString(obj, ["planType", "plan"], "") || undefined
+        : pickString(obj, ["planType"], "") || undefined,
+      isWarmup,
+      warmupDays: pickFiniteNumber(obj, ["warmupDays"]) ?? (isWarmup ? 2 : undefined),
+      warmupEndsAt,
       resetsAt: pickString(obj, ["resetsAt", "resetAt"], "") || undefined,
       updatedAt: pickString(obj, ["updatedAt"], new Date().toISOString()),
     };
   } catch {
     // Backend /quota endpoint not deployed yet — fall back to today's sent count
-    return computeQuotaFromHistory(historyFallback, dailyLimitFallback);
+    return computeQuotaFromHistory(historyFallback, dailyLimitFallback, options);
   }
 }
+
+export const getBrevoQuota = getCampaignQuota;

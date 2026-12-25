@@ -387,6 +387,7 @@ export default function RegisteredUsersPage() {
                     <th>Email</th>
                     <th>Role</th>
                     <th>Status</th>
+                    <th>Plan Validity</th>
                     <th>Registered</th>
                     <th style={{ textAlign: "right" }}>Actions</th>
                   </tr>
@@ -427,6 +428,37 @@ export default function RegisteredUsersPage() {
                                 ? "Rejected"
                                 : "Approved"}
                           </span>
+                        </td>
+                        <td style={{ whiteSpace: "nowrap" }}>
+                          {isProtected ? (
+                            <span style={{ color: "#0f766e", fontSize: "0.78rem", fontWeight: 700 }}>
+                              Exempt
+                            </span>
+                          ) : u.hasActiveSubscription ? (
+                            <div style={{ display: "grid", gap: "0.1rem" }}>
+                              <span style={{ color: "#047857", fontSize: "0.78rem", fontWeight: 700 }}>
+                                {u.plan === "pro_499" ? "Pro Active" : "Active"}
+                              </span>
+                              {u.planValidTill && (
+                                <small style={{ color: "#64748b", fontSize: "0.7rem" }}>
+                                  Till {formatShortDate(u.planValidTill)}
+                                </small>
+                              )}
+                            </div>
+                          ) : u.planValidTill ? (
+                            <div style={{ display: "grid", gap: "0.1rem" }}>
+                              <span style={{ color: "#be123c", fontSize: "0.78rem", fontWeight: 700 }}>
+                                Expired
+                              </span>
+                              <small style={{ color: "#64748b", fontSize: "0.7rem" }}>
+                                {formatShortDate(u.planValidTill)}
+                              </small>
+                            </div>
+                          ) : (
+                            <span style={{ color: "#94a3b8", fontSize: "0.78rem" }}>
+                              Unpaid
+                            </span>
+                          )}
                         </td>
                         <td style={{ color: "#64748b", whiteSpace: "nowrap" }}>
                           {u.createdAt ? formatShortDate(u.createdAt) : "—"}
@@ -524,6 +556,20 @@ export default function RegisteredUsersPage() {
                         >
                           {isProtected ? "Super Admin" : u.role || "owner"}
                         </span>
+                      </div>
+                      <div className="ru-card__meta-row">
+                        <span>Plan</span>
+                        <strong>
+                          {isProtected
+                            ? "Exempt"
+                            : u.hasActiveSubscription
+                              ? u.planValidTill
+                                ? `Active till ${formatShortDate(u.planValidTill)}`
+                                : "Active"
+                              : u.planValidTill
+                                ? `Expired (${formatShortDate(u.planValidTill)})`
+                                : "Unpaid"}
+                        </strong>
                       </div>
                       <div className="ru-card__meta-row">
                         <span>Registered</span>
