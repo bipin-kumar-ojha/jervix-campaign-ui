@@ -43,13 +43,31 @@ interface BillingLocationState {
 }
 
 const PRO_FEATURES = [
-  "Bulk email campaigns with real Brevo delivery tracking",
-  "Full responsive Template Library & HTML Studio",
-  "Smart CSV import with free MX & duplicate validation",
-  "Contact groups, bounce suppression & unsubscribe reasons",
-  "Real-time open, click, bounce & delivery analytics",
-  "Client follow-ups & outreach pipeline management",
+  "High-deliverability email campaigns crafted for real inboxes",
+  "Curated responsive templates & easy visual HTML Studio",
+  "Smart CSV import with automatic email & duplicate checks",
+  "Organized contact groups, bounce protection & unsubscribe insights",
+  "Live open, click & delivery analytics at a glance",
+  "Thoughtful follow-ups to nurture every customer relationship",
 ] as const;
+
+function getFriendlyPlanLabel(plan?: string): string {
+  if (!plan || plan.trim().toLowerCase() === "none") return "JervixMail Pro";
+  return formatPlanName(plan);
+}
+
+function getFriendlyStatusLabel(
+  status?: string,
+  hasActive?: boolean,
+  isExpired?: boolean
+): string {
+  if (hasActive) return "Active";
+  const normalized = (status || "").trim().toLowerCase();
+  if (!normalized || normalized === "none" || normalized === "inactive") {
+    return isExpired ? "Renewal Due" : "Ready to Activate";
+  }
+  return status!.charAt(0).toUpperCase() + status!.slice(1);
+}
 
 function formatPlanDate(iso?: string): string | null {
   if (!iso) return null;
@@ -159,8 +177,8 @@ export default function BillingPage() {
         amount: order.amount,
         currency: order.currency,
         order_id: order.orderId,
-        name: "JervixMail",
-        description: "JervixMail Pro — ₹499/mo + 18% GST (₹588.82)",
+        name: "JervixMail by Jervix Technologies",
+        description: "JervixMail Pro — Monthly Membership",
         image: `${window.location.origin}/assets/jervixMail-logo.png`,
         prefill: {
           name: user.name,
@@ -266,7 +284,7 @@ export default function BillingPage() {
       } else if (rec.outcome === "failed") {
         setError(
           rec.message ||
-            "Your last payment attempt failed. Please try again with Pay ₹588.82."
+            "Your last payment attempt didn’t go through. Please try again whenever you’re ready."
         );
       } else if (rec.outcome === "refunded") {
         setNotice(
@@ -328,10 +346,10 @@ export default function BillingPage() {
                 <CheckCircle2 size={14} />
                 <span>
                   {hasActive
-                    ? "Plan Active"
+                    ? "Active Membership"
                     : isExpired
-                      ? "Renewal Required"
-                      : "Account Approved"}
+                      ? "Welcome Back"
+                      : "Approved by Jervix"}
                 </span>
               </span>
               {USE_MOCK && (
@@ -341,66 +359,59 @@ export default function BillingPage() {
 
             <h1>
               {hasActive
-                ? "JervixMail Pro Is Active"
+                ? "Your JervixMail workspace is ready."
                 : isExpired
-                  ? "Renew JervixMail Pro — ₹499/month + 18% GST"
-                  : "Account Approved! Activate JervixMail Pro — ₹499/month + 18% GST"}
+                  ? "Ready to pick up right where you left off?"
+                  : "A warm welcome to JervixMail."}
             </h1>
 
             <p className="bill-lead">
               {hasActive
-                ? `Your ${user.companyName} workspace has full access to campaign sending, templates, analytics, and lead tools.`
+                ? `Dear ${user.companyName} Team, thank you for trusting Jervix Technologies. Your campaigns, templates, and analytics are ready whenever you are.`
                 : isExpired
-                  ? "Your previous JervixMail Pro subscription has ended. Reactivate below (₹588.82 incl. 18% GST) to resume launching campaigns and test emails."
-                  : `Welcome, ${user.companyName}! Your workspace has been approved. Complete your ₹499/month + 18% GST (₹588.82 total) activation via Razorpay to unlock your dashboard.`}
+                  ? `Dear ${user.companyName} Team, we’re glad to have you back. Your contacts, groups, and templates are safely waiting—reactivate whenever you’re ready to continue.`
+                  : `Dear ${user.companyName} Team, thank you for joining the Jervix Technologies family. Your workspace is approved and thoughtfully prepared—activate your membership to begin connecting with your audience.`}
             </p>
 
-            {(user.plan || user.subscriptionStatus || validTillLabel) && (
-              <div className="bill-sub-meta">
-                <div>
-                  <span>Workspace</span>
-                  <strong>{user.companyName}</strong>
-                </div>
-                <div>
-                  <span>Plan</span>
-                  <strong>
-                    {user.plan === "pro_499"
-                      ? "JervixMail Pro (pro_499)"
-                      : user.plan || "JervixMail Pro"}
-                  </strong>
-                </div>
-                <div>
-                  <span>Status</span>
-                  <strong className={hasActive ? "is-ok" : "is-warn"}>
-                    {user.subscriptionStatus
-                      ? user.subscriptionStatus.charAt(0).toUpperCase() +
-                        user.subscriptionStatus.slice(1)
-                      : hasActive
-                        ? "Active"
-                        : "Inactive"}
-                  </strong>
-                </div>
-                {startedLabel && (
-                  <div>
-                    <span>Started</span>
-                    <strong>{startedLabel}</strong>
-                  </div>
-                )}
-                {validTillLabel && (
-                  <div>
-                    <span>{hasActive ? "Valid Till" : "Expired On"}</span>
-                    <strong className={hasActive ? "is-ok" : "is-danger"}>
-                      {validTillLabel}
-                    </strong>
-                  </div>
-                )}
+            <div className="bill-sub-meta">
+              <div>
+                <span>Workspace</span>
+                <strong>{user.companyName}</strong>
               </div>
-            )}
+              <div>
+                <span>Plan</span>
+                <strong>{getFriendlyPlanLabel(user.plan)}</strong>
+              </div>
+              <div>
+                <span>Status</span>
+                <strong className={hasActive ? "is-ok" : "is-warn"}>
+                  {getFriendlyStatusLabel(
+                    user.subscriptionStatus,
+                    hasActive,
+                    isExpired
+                  )}
+                </strong>
+              </div>
+              {startedLabel && (
+                <div>
+                  <span>Started</span>
+                  <strong>{startedLabel}</strong>
+                </div>
+              )}
+              {validTillLabel && (
+                <div>
+                  <span>{hasActive ? "Valid Till" : "Ended On"}</span>
+                  <strong className={hasActive ? "is-ok" : "is-danger"}>
+                    {validTillLabel}
+                  </strong>
+                </div>
+              )}
+            </div>
 
             <div className="bill-features">
               <span className="bill-features__title">
                 <Sparkles size={14} />
-                Everything included in Pro
+                Everything included in your workspace
               </span>
               <ul>
                 {PRO_FEATURES.map((feat) => (
@@ -411,25 +422,30 @@ export default function BillingPage() {
                 ))}
               </ul>
             </div>
+
+            <p className="bill-signoff">
+              We’re always happy to help you grow.
+              <strong>Warm regards, Team Jervix Technologies</strong>
+            </p>
           </div>
 
           <aside className="bill-card__right" aria-label="Checkout summary">
             <div className="bill-checkout-box">
               <div className="bill-plan-header">
                 <div>
-                  <span className="bill-plan-kicker">Monthly Plan · pro_499</span>
+                  <span className="bill-plan-kicker">Monthly Membership</span>
                   <h2>JervixMail Pro</h2>
                 </div>
                 <div className="bill-price">
                   <span className="bill-price__currency">₹</span>
                   <strong>499</strong>
-                  <span className="bill-price__period">/month + 18% GST</span>
+                  <span className="bill-price__period">/ month</span>
                 </div>
               </div>
 
               <div className="bill-summary-lines">
                 <div>
-                  <span>Plan Price (Pro · 30 days)</span>
+                  <span>Membership (30 days)</span>
                   <strong>₹499.00</strong>
                 </div>
                 <div>
@@ -445,8 +461,8 @@ export default function BillingPage() {
                   <strong>{user.email}</strong>
                 </div>
                 <div>
-                  <span>Payment gateway</span>
-                  <strong>Razorpay (UPI, Cards, NetBanking)</strong>
+                  <span>Payment options</span>
+                  <strong>UPI, Cards &amp; NetBanking</strong>
                 </div>
               </div>
 
@@ -484,8 +500,8 @@ export default function BillingPage() {
                     : paying
                       ? "Opening Razorpay..."
                       : hasActive
-                        ? "Renew Plan — ₹588.82"
-                        : "Pay ₹588.82 (incl. 18% GST)"}
+                        ? "Renew Membership — ₹588.82"
+                        : "Activate Workspace — ₹588.82"}
                 </span>
                 {!paying && !verifying && <ArrowRight size={16} />}
               </button>
@@ -511,7 +527,7 @@ export default function BillingPage() {
               <div className="bill-trust">
                 <ShieldCheck size={15} />
                 <span>
-                  Secured by Razorpay. Plan activates automatically once verified.
+                  Secured by Razorpay. Instant activation with GST invoice included.
                 </span>
               </div>
             </div>

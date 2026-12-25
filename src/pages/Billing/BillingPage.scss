@@ -272,6 +272,23 @@
   }
 }
 
+.bill-signoff {
+  border-top: 1px solid #eef2f7;
+  color: #64748b;
+  display: flex;
+  flex-direction: column;
+  font-size: 0.82rem;
+  gap: 0.16rem;
+  line-height: 1.5;
+  margin: 0.25rem 0 0;
+  padding-top: 0.9rem;
+
+  strong {
+    color: #0a2540;
+    font-weight: 700;
+  }
+}
+
 .bill-card__right {
   background: linear-gradient(165deg, #0a2540 0%, #0f3a4a 100%);
   color: #ffffff;
