@@ -8,6 +8,8 @@ import {
   waitMock,
 } from "./httpClient";
 
+export const SUPER_ADMIN_EMAIL = "info@jervix.com";
+
 export interface AuthUser {
   id: string;
   name: string;
@@ -17,9 +19,45 @@ export interface AuthUser {
   isSuperAdmin?: boolean;
   isProtected?: boolean;
   approvalStatus?: string;
+  plan?: string;
+  subscriptionStatus?: string;
+  planStartedAt?: string;
+  planValidTill?: string;
+  hasActiveSubscription?: boolean;
   defaultSenderName?: string;
   defaultSenderEmail?: string;
   createdAt?: string;
+}
+
+export function isSuperAdminAccount(user?: Partial<AuthUser> | null): boolean {
+  if (!user) return false;
+  if (user.isSuperAdmin === true) return true;
+  if (typeof user.email === "string" && user.email.trim().toLowerCase() === SUPER_ADMIN_EMAIL) {
+    return true;
+  }
+  return isSuperAdminRole(user.role);
+}
+
+export function computeHasActiveSubscription(
+  rawHasActive: boolean | undefined,
+  subscriptionStatus: string | undefined,
+  planValidTill: string | undefined
+): boolean {
+  if (typeof rawHasActive === "boolean") return rawHasActive;
+  if (subscriptionStatus === "active") {
+    if (!planValidTill) return true;
+    const validMs = new Date(planValidTill).getTime();
+    return Number.isNaN(validMs) ? true : validMs > Date.now();
+  }
+  return false;
+}
+
+export function getPostAuthRoute(user?: Partial<AuthUser> | null): string {
+  if (!user) return "/login";
+  if (isSuperAdminAccount(user)) return "/dashboard";
+  if (user.approvalStatus !== "approved") return "/under-review";
+  if (!user.hasActiveSubscription) return "/billing";
+  return "/dashboard";
 }
 
 export function isSuperAdminRole(role?: string): boolean {
@@ -123,6 +161,11 @@ export function getSession(): AuthSession | null {
         isSuperAdmin: parsed?.user?.isSuperAdmin,
         isProtected: parsed?.user?.isProtected,
         approvalStatus: parsed?.user?.approvalStatus,
+        plan: parsed?.user?.plan,
+        subscriptionStatus: parsed?.user?.subscriptionStatus,
+        planStartedAt: parsed?.user?.planStartedAt,
+        planValidTill: parsed?.user?.planValidTill,
+        hasActiveSubscription: parsed?.user?.hasActiveSubscription,
         defaultSenderName:
           parsed?.user?.defaultSenderName ||
           parsed?.user?.companyName ||
@@ -198,6 +241,41 @@ function normalizeUser(
           rolesArr.some((r) => isSuperAdminRole(r));
   const isProtected = isSuper || raw?.isProtected === true || raw?.protected === true;
 
+  const rawApproval =
+    typeof raw?.approvalStatus === "string"
+      ? raw.approvalStatus.trim().toLowerCase()
+      : typeof raw?.status === "string"
+        ? raw.status.trim().toLowerCase()
+        : raw?.isApproved === false
+          ? "pending"
+          : raw?.isApproved === true
+            ? "approved"
+            : undefined;
+
+  const plan =
+    typeof raw?.plan === "string" && raw.plan.trim()
+      ? raw.plan.trim().toLowerCase()
+      : undefined;
+  const subscriptionStatus =
+    typeof raw?.subscriptionStatus === "string" && raw.subscriptionStatus.trim()
+      ? raw.subscriptionStatus.trim().toLowerCase()
+      : undefined;
+  const planStartedAt =
+    typeof raw?.planStartedAt === "string" && raw.planStartedAt.trim()
+      ? raw.planStartedAt.trim()
+      : undefined;
+  const planValidTill =
+    typeof raw?.planValidTill === "string" && raw.planValidTill.trim()
+      ? raw.planValidTill.trim()
+      : undefined;
+  const hasActiveSubscription = computeHasActiveSubscription(
+    typeof raw?.hasActiveSubscription === "boolean"
+      ? raw.hasActiveSubscription
+      : undefined,
+    subscriptionStatus,
+    planValidTill
+  );
+
   return {
     id:
       (typeof raw?._id === "string" && raw._id) ||
@@ -207,18 +285,14 @@ function normalizeUser(
     email,
     companyName,
     role: rawRoleStr || "owner",
-    isSuperAdmin: isSuper || undefined,
-    isProtected: isProtected || undefined,
-    approvalStatus:
-      typeof raw?.approvalStatus === "string"
-        ? raw.approvalStatus.trim().toLowerCase()
-        : typeof raw?.status === "string"
-          ? raw.status.trim().toLowerCase()
-          : raw?.isApproved === false
-            ? "pending"
-            : raw?.isApproved === true
-              ? "approved"
-              : undefined,
+    isSuperAdmin: isSuper || email === SUPER_ADMIN_EMAIL || undefined,
+    isProtected: isProtected || email === SUPER_ADMIN_EMAIL || undefined,
+    approvalStatus: rawApproval,
+    plan,
+    subscriptionStatus,
+    planStartedAt,
+    planValidTill,
+    hasActiveSubscription,
     defaultSenderName:
       (typeof raw?.defaultSenderName === "string" && raw.defaultSenderName.trim()) ||
       companyName,
@@ -288,9 +362,17 @@ export async function loginUser(payload: LoginPayload): Promise<AuthSession> {
     }
     const { password: _, ...safeUser } = matched;
     void _;
+    // In demo mode, default new approved non-superadmin users to unpaid until they activate Pro on /billing
+    const nextUser: AuthUser = {
+      ...safeUser,
+      approvalStatus: safeUser.approvalStatus || "approved",
+      hasActiveSubscription: isSuperAdminAccount(safeUser)
+        ? true
+        : Boolean(safeUser.hasActiveSubscription),
+    };
     const session: AuthSession = {
       token: `mock-token-${Date.now()}`,
-      user: safeUser,
+      user: nextUser,
       loggedInAt: new Date().toISOString(),
       rememberMe,
     };
@@ -316,18 +398,6 @@ export async function loginUser(payload: LoginPayload): Promise<AuthSession> {
   }
 
   const { token, user } = extractAuthPayload(res.data, { email: normalizedEmail });
-
-  // Prevent login if backend returns a pending/unapproved user payload
-  if (user.approvalStatus === "pending") {
-    throw new Error(
-      "Your account is under review. Please check your email later for approval confirmation, then come back and log in."
-    );
-  }
-  if (user.approvalStatus === "rejected") {
-    throw new Error(
-      "Your registration was not approved. Please contact support for assistance."
-    );
-  }
 
   const session: AuthSession = {
     token,
@@ -441,11 +511,6 @@ export async function getCurrentUser(): Promise<AuthUser | null> {
       companyName: existing.user.companyName,
     });
 
-    if (user.approvalStatus === "pending" || user.approvalStatus === "rejected") {
-      clearSession();
-      return null;
-    }
-
     const updated: AuthSession = {
       ...existing,
       user,
@@ -454,6 +519,35 @@ export async function getCurrentUser(): Promise<AuthUser | null> {
     return user;
   } catch {
     return getSession()?.user || null;
+  }
+}
+
+export function applyMockSubscriptionActivation(patch: {
+  plan?: string;
+  subscriptionStatus?: string;
+  planStartedAt?: string;
+  planValidTill?: string;
+  hasActiveSubscription?: boolean;
+}) {
+  const existing = getSession();
+  if (!existing) return;
+  const nextUser: AuthUser = {
+    ...existing.user,
+    approvalStatus: existing.user.approvalStatus || "approved",
+    plan: patch.plan || "pro_499",
+    subscriptionStatus: patch.subscriptionStatus || "active",
+    planStartedAt: patch.planStartedAt || new Date().toISOString(),
+    planValidTill:
+      patch.planValidTill ||
+      new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
+    hasActiveSubscription: patch.hasActiveSubscription !== false,
+  };
+  saveSession({ ...existing, user: nextUser });
+  if (USE_MOCK) {
+    const users = readMockUsers().map((u) =>
+      u.email === existing.user.email ? { ...u, ...nextUser } : u
+    );
+    writeMockUsers(users);
   }
 }
 

@@ -26,6 +26,34 @@ export const API_V1_URL = `${API_ORIGIN}/api/v1`;
 
 export const SESSION_STORAGE_KEY = "jervix_campaign_session_v1";
 export const AUTH_CHANGE_EVENT = "jervix-campaign-auth-changed";
+export const SUBSCRIPTION_REQUIRED_EVENT = "jervix-subscription-required";
+
+export class SubscriptionRequiredError extends Error {
+  status = 402;
+  code = "SUBSCRIPTION_REQUIRED";
+
+  constructor(message = "Active JervixMail Pro subscription required to perform this action.") {
+    super(message);
+    this.name = "SubscriptionRequiredError";
+  }
+}
+
+export function isSubscriptionRequiredError(err: unknown): err is SubscriptionRequiredError {
+  if (err instanceof SubscriptionRequiredError) return true;
+  if (!err || typeof err !== "object") return false;
+  const rec = err as { status?: unknown; code?: unknown };
+  return rec.status === 402 || rec.code === "SUBSCRIPTION_REQUIRED";
+}
+
+export function notifySubscriptionRequired(message: string) {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(
+      new CustomEvent<{ message: string }>(SUBSCRIPTION_REQUIRED_EVENT, {
+        detail: { message },
+      })
+    );
+  }
+}
 
 export function notifyAuthChange() {
   if (typeof window !== "undefined") {
@@ -136,6 +164,18 @@ export async function apiRequest(
   if (useAuth && response.status === 401) {
     clearStoredSession();
     throw new Error("Session expired or unauthorized. Please sign in again.");
+  }
+
+  if (response.status === 402) {
+    const code = typeof data?.code === "string" ? data.code : "";
+    const message = extractApiError(
+      data,
+      "Active JervixMail Pro subscription (₹499/month) is required to continue."
+    );
+    if (!code || code === "SUBSCRIPTION_REQUIRED") {
+      notifySubscriptionRequired(message);
+      throw new SubscriptionRequiredError(message);
+    }
   }
 
   return {

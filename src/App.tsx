@@ -1,10 +1,12 @@
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { useEffect } from "react";
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import ProtectedRoute from "./components/Auth/ProtectedRoute";
 import AppLayout from "./components/Layout/AppLayout";
 import LoginPage from "./pages/Auth/LoginPage";
 import RegisterPage from "./pages/Auth/RegisterPage";
 import AccountPendingPage from "./pages/Auth/AccountPendingPage";
+import BillingPage from "./pages/Billing/BillingPage";
 import DashboardPage from "./pages/DashboardPage";
 import CampaignsPage from "./pages/CampaignsPage";
 import ContactsPage from "./pages/ContactsPage";
@@ -16,21 +18,63 @@ import SettingsPage from "./pages/SettingsPage";
 import RegisteredUsersPage from "./pages/RegisteredUsersPage";
 import ActivityLogsPage from "./pages/ActivityLogsPage";
 import UnsubscribePage from "./pages/UnsubscribePage";
+import { getPostAuthRoute } from "./services/authApi";
+import { SUBSCRIPTION_REQUIRED_EVENT } from "./services/httpClient";
 
 function HomeRedirect() {
-  const { isAuthenticated } = useAuth();
-  return <Navigate to={isAuthenticated ? "/dashboard" : "/login"} replace />;
+  const { isAuthenticated, user } = useAuth();
+  if (!isAuthenticated || !user) {
+    return <Navigate to="/login" replace />;
+  }
+  return <Navigate to={getPostAuthRoute(user)} replace />;
+}
+
+function SubscriptionRedirectListener() {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { refreshProfile } = useAuth();
+
+  useEffect(() => {
+    const handleSubscriptionRequired = (event: Event) => {
+      const customEvent = event as CustomEvent<{ message?: string }>;
+      const notice =
+        customEvent.detail?.message ||
+        "Your JervixMail Pro subscription (₹499/month) is required to send campaigns or test emails.";
+
+      void refreshProfile().finally(() => {
+        if (location.pathname !== "/billing") {
+          navigate("/billing", {
+            replace: true,
+            state: {
+              from: `${location.pathname}${location.search}`,
+              notice,
+            },
+          });
+        }
+      });
+    };
+
+    window.addEventListener(SUBSCRIPTION_REQUIRED_EVENT, handleSubscriptionRequired);
+    return () => {
+      window.removeEventListener(SUBSCRIPTION_REQUIRED_EVENT, handleSubscriptionRequired);
+    };
+  }, [location.pathname, location.search, navigate, refreshProfile]);
+
+  return null;
 }
 
 export default function App() {
   return (
     <AuthProvider>
       <BrowserRouter>
+        <SubscriptionRedirectListener />
         <Routes>
           <Route path="/" element={<HomeRedirect />} />
           <Route path="/login" element={<LoginPage />} />
           <Route path="/register" element={<RegisterPage />} />
-          <Route path="/pending-approval" element={<AccountPendingPage />} />
+          <Route path="/under-review" element={<AccountPendingPage />} />
+          <Route path="/pending-approval" element={<Navigate to="/under-review" replace />} />
+          <Route path="/billing" element={<BillingPage />} />
           <Route path="/unsubscribe" element={<UnsubscribePage />} />
 
           <Route

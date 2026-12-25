@@ -1,4 +1,9 @@
-import { apiRequest, USE_MOCK, waitMock } from "./httpClient";
+import {
+  apiRequest,
+  isSubscriptionRequiredError,
+  USE_MOCK,
+  waitMock,
+} from "./httpClient";
 
 const CANDIDATE_PREFIXES = ["/api/v1/campaigns", "/api/campaigns"];
 let cachedPrefix: string | null = null;
@@ -1420,19 +1425,26 @@ async function requestWithPrefixFallback(
   let lastStatus = 404;
 
   for (const prefix of orderedPrefixes) {
-    const res = await apiRequest(`${prefix}${suffix}`, init, options);
-    if (res.ok) {
-      cachedPrefix = prefix;
-      return res.data;
-    }
+    try {
+      const res = await apiRequest(`${prefix}${suffix}`, init, options);
+      if (res.ok) {
+        cachedPrefix = prefix;
+        return res.data;
+      }
 
-    if (res.status === 404 || res.status === 405) {
-      lastError = res.errorMessage || `Endpoint ${prefix}${suffix} returned ${res.status}.`;
-      lastStatus = res.status;
-      continue;
-    }
+      if (res.status === 404 || res.status === 405) {
+        lastError = res.errorMessage || `Endpoint ${prefix}${suffix} returned ${res.status}.`;
+        lastStatus = res.status;
+        continue;
+      }
 
-    throw new CampaignApiError(res.errorMessage || "Campaign request failed.", res.status);
+      throw new CampaignApiError(res.errorMessage || "Campaign request failed.", res.status);
+    } catch (err) {
+      if (isSubscriptionRequiredError(err)) {
+        throw err;
+      }
+      throw err;
+    }
   }
 
   throw new CampaignApiError(lastError, lastStatus);

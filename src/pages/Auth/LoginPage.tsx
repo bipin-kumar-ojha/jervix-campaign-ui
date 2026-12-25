@@ -2,15 +2,15 @@ import { useState, type FormEvent } from "react";
 import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { AlertCircle, Clock, Eye, EyeOff } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
+import { getPostAuthRoute } from "../../services/authApi";
 import { USE_MOCK } from "../../services/httpClient";
 import "./AuthPages.scss";
 
 export default function LoginPage() {
-  const { isAuthenticated, login } = useAuth();
+  const { isAuthenticated, user, login } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
-  const redirectTarget =
-    (location.state as { from?: string } | null)?.from || "/dashboard";
+  const requestedFrom = (location.state as { from?: string } | null)?.from;
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -19,8 +19,13 @@ export default function LoginPage() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  if (isAuthenticated) {
-    return <Navigate to={redirectTarget} replace />;
+  if (isAuthenticated && user) {
+    const dest = getPostAuthRoute(user);
+    const target =
+      dest === "/dashboard" && requestedFrom && requestedFrom !== "/billing"
+        ? requestedFrom
+        : dest;
+    return <Navigate to={target} replace />;
   }
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
@@ -35,8 +40,13 @@ export default function LoginPage() {
 
     setSubmitting(true);
     try {
-      await login({ email: normalizedEmail, password, rememberMe: remember });
-      navigate(redirectTarget, { replace: true });
+      const session = await login({ email: normalizedEmail, password, rememberMe: remember });
+      const dest = getPostAuthRoute(session.user);
+      const target =
+        dest === "/dashboard" && requestedFrom && requestedFrom !== "/billing"
+          ? requestedFrom
+          : dest;
+      navigate(target, { replace: true });
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Unable to sign in. Please try again."

@@ -2,11 +2,12 @@ import { useState, type FormEvent } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
 import { AlertCircle, Eye, EyeOff } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
+import { getPostAuthRoute } from "../../services/authApi";
 import { USE_MOCK } from "../../services/httpClient";
 import "./AuthPages.scss";
 
 export default function RegisterPage() {
-  const { isAuthenticated, register } = useAuth();
+  const { isAuthenticated, user, register } = useAuth();
   const navigate = useNavigate();
 
   const [name, setName] = useState("");
@@ -19,8 +20,8 @@ export default function RegisterPage() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  if (isAuthenticated) {
-    return <Navigate to="/dashboard" replace />;
+  if (isAuthenticated && user) {
+    return <Navigate to={getPostAuthRoute(user)} replace />;
   }
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
@@ -61,7 +62,7 @@ export default function RegisterPage() {
         email: normalizedEmail,
         password,
       });
-      navigate("/pending-approval", {
+      navigate("/under-review", {
         replace: true,
         state: {
           email: result.email,

@@ -49,6 +49,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  // Re-hydrate approvalStatus & subscription fields from /me on app load when signed in
+  useEffect(() => {
+    if (!getSession()) return;
+    void getCurrentUser().then(() => {
+      setSession(getSession());
+    });
+  }, []);
+
   const login = useCallback(async (payload: LoginPayload) => {
     const next = await loginUser(payload);
     setSession(next);

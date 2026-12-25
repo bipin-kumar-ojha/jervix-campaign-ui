@@ -18,6 +18,9 @@ import {
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import {
+  isSubscriptionRequiredError,
+} from "../services/httpClient";
+import {
   applyBounceSuppression,
   applyPreviewMergeTags,
   deleteTemplate,
@@ -488,6 +491,12 @@ export default function CampaignsPage() {
       setShowTestModal(false);
       notify(res.message);
     } catch (err) {
+      if (isSubscriptionRequiredError(err)) {
+        setShowTestModal(false);
+        setErrorMsg(err.message);
+        navigate("/billing", { replace: true, state: { notice: err.message } });
+        return;
+      }
       setErrorMsg(err instanceof Error ? err.message : "Could not send test email.");
     } finally {
       setSendingTest(false);
@@ -527,6 +536,12 @@ export default function CampaignsPage() {
       setActiveHistoryRecord(created);
       notify(`Sent "${created.campaignTitle}" to ${created.total} contacts!`);
     } catch (err) {
+      if (isSubscriptionRequiredError(err)) {
+        setShowLaunchModal(false);
+        setErrorMsg(err.message);
+        navigate("/billing", { replace: true, state: { notice: err.message } });
+        return;
+      }
       setErrorMsg(err instanceof Error ? err.message : "Failed to send campaign.");
     } finally {
       setLaunchingCampaign(false);

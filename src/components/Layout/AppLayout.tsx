@@ -4,6 +4,7 @@ import {
   Bell,
   CalendarClock,
   ChevronDown,
+  CreditCard,
   FileCode2,
   History,
   LayoutDashboard,
@@ -184,6 +185,14 @@ export default function AppLayout() {
             <History size={17} />
             <span>Delivery History</span>
           </NavLink>
+          <NavLink
+            to="/billing"
+            className={({ isActive }) => `app-nav__link${isActive ? " is-active" : ""}`}
+            onClick={closeSidebar}
+          >
+            <CreditCard size={17} />
+            <span>Billing &amp; Plan</span>
+          </NavLink>
         </nav>
 
         <div className="app-sidebar__footer">
@@ -264,6 +273,10 @@ export default function AppLayout() {
                   <Link to="/settings" onClick={() => setProfileOpen(false)}>
                     <Settings size={15} />
                     <span>Settings</span>
+                  </Link>
+                  <Link to="/billing" onClick={() => setProfileOpen(false)}>
+                    <CreditCard size={15} />
+                    <span>Billing &amp; Plan</span>
                   </Link>
                   <Link to="/campaigns?tab=compose" onClick={() => setProfileOpen(false)}>
                     <Send size={15} />
