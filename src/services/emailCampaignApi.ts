@@ -544,6 +544,30 @@ function writeLocal<T>(key: string, value: T) {
 }
 
 const LOCAL_PREVIEW_ASSETS: Record<string, string> = {
+  "https://mail.jervix.com/assets/bamboo-hero-eco.png":
+    "/assets/bamboo-hero-eco.png",
+  "https://mail.jervix.com/assets/bamboo-prod-bottle.png":
+    "/assets/bamboo-prod-bottle.png",
+  "https://mail.jervix.com/assets/bamboo-prod-tableware.png":
+    "/assets/bamboo-prod-tableware.png",
+  "https://mail.jervix.com/assets/bamboo-prod-toothbrush.png":
+    "/assets/bamboo-prod-toothbrush.png",
+  "https://mail.jervix.com/assets/bamboo-prod-desk.png":
+    "/assets/bamboo-prod-desk.png",
+  "https://mail.jervix.com/assets/bamboo-banner-grove.png":
+    "/assets/bamboo-banner-grove.png",
+  "https://mail.jervix.com/assets/bamboo-crest.png":
+    "/assets/bamboo-crest.png",
+  "https://mail.jervix.com/assets/bamboo-divider.png":
+    "/assets/bamboo-divider.png",
+  "https://mail.jervix.com/assets/bamboo-icon-eco.png":
+    "/assets/bamboo-icon-eco.png",
+  "https://mail.jervix.com/assets/bamboo-icon-plasticfree.png":
+    "/assets/bamboo-icon-plasticfree.png",
+  "https://mail.jervix.com/assets/bamboo-icon-bulk.png":
+    "/assets/bamboo-icon-bulk.png",
+  "https://mail.jervix.com/assets/bamboo-icon-india.png":
+    "/assets/bamboo-icon-india.png",
   "https://mail.jervix.com/assets/bag-hero-atelier.png":
     "/assets/bag-hero-atelier.png",
   "https://mail.jervix.com/assets/bag-prod-tote.png":
