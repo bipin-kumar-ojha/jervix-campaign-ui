@@ -1,19 +1,18 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
 import {
   AlertCircle,
-  CalendarClock,
+  Calendar,
   Check,
   CheckCircle2,
   Clock,
   Copy,
   CreditCard,
   Download,
+  Mail,
   Receipt,
   RefreshCw,
   Search,
   ShieldCheck,
-  Sparkles,
   XCircle,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
@@ -36,12 +35,12 @@ import "./PlanBillingPage.scss";
 type PaymentFilter = "all" | "paid" | "pending" | "failed";
 
 const PRO_FEATURES = [
-  "Bulk email campaigns with real Brevo delivery sync",
-  "Full responsive Template Library & HTML Studio",
-  "Smart CSV import with free MX & duplicate checks",
-  "Contact groups, bounce suppression & unsubscribe reasons",
-  "Real-time open, click, bounce & delivery analytics",
-  "Client follow-ups & outreach pipeline tracking",
+  "Bulk email sending & live delivery tracking",
+  "Responsive Template Library & HTML Studio",
+  "Smart CSV import with MX & duplicate checks",
+  "Groups, bounce suppression & opt-out reasons",
+  "Real-time open, click & bounce analytics",
+  "Client follow-ups & outreach pipeline",
 ] as const;
 
 function formatDate(iso?: string): string {
@@ -63,7 +62,7 @@ function formatDateTime(iso?: string): string {
     day: "2-digit",
     month: "short",
     year: "numeric",
-  })} · ${d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
+  })}, ${d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
 }
 
 function getStatusBucket(status: string): "paid" | "pending" | "failed" {
@@ -86,7 +85,6 @@ function getDaysRemaining(validTill?: string): number | null {
 
 export default function PlanBillingPage() {
   const { user, refreshProfile } = useAuth();
-  const navigate = useNavigate();
 
   const [payments, setPayments] = useState<PaymentHistoryRecord[]>([]);
   const [storageMode, setStorageMode] = useState<"api" | "local" | "unavailable">("api");
@@ -104,29 +102,32 @@ export default function PlanBillingPage() {
   const hasActive = superAdmin || Boolean(user?.hasActiveSubscription);
   const daysLeft = getDaysRemaining(user?.planValidTill);
 
-  const loadData = useCallback(async (isManualRefresh = false) => {
-    if (isManualRefresh) {
-      setRefreshing(true);
-    } else {
-      setLoading(true);
-    }
-    setError(null);
-    try {
-      const [historyRes] = await Promise.all([
-        getPaymentHistory(),
-        refreshProfile(),
-      ]);
-      setPayments(historyRes.payments);
-      setStorageMode(historyRes.storageMode);
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Unable to load billing details."
-      );
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, [refreshProfile]);
+  const loadData = useCallback(
+    async (isManualRefresh = false) => {
+      if (isManualRefresh) {
+        setRefreshing(true);
+      } else {
+        setLoading(true);
+      }
+      setError(null);
+      try {
+        const [historyRes] = await Promise.all([
+          getPaymentHistory(),
+          refreshProfile(),
+        ]);
+        setPayments(historyRes.payments);
+        setStorageMode(historyRes.storageMode);
+      } catch (err) {
+        setError(
+          err instanceof Error ? err.message : "Unable to load billing details."
+        );
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [refreshProfile]
+  );
 
   useEffect(() => {
     void loadData(false);
@@ -136,11 +137,13 @@ export default function PlanBillingPage() {
   const stats = useMemo(() => {
     const paid = payments.filter((p) => getStatusBucket(p.status) === "paid");
     const failed = payments.filter((p) => getStatusBucket(p.status) === "failed");
+    const pending = payments.filter((p) => getStatusBucket(p.status) === "pending");
     const totalPaidPaise = paid.reduce((sum, p) => sum + p.amountPaise, 0);
     return {
       totalCount: payments.length,
       paidCount: paid.length,
       failedCount: failed.length,
+      pendingCount: pending.length,
       totalPaidPaise,
     };
   }, [payments]);
@@ -165,7 +168,9 @@ export default function PlanBillingPage() {
 
   const cyclePct = useMemo(() => {
     if (superAdmin) return 100;
-    if (!hasActive || !user?.planStartedAt || !user?.planValidTill) return hasActive ? 100 : 0;
+    if (!hasActive || !user?.planStartedAt || !user?.planValidTill) {
+      return hasActive ? 100 : 0;
+    }
     const start = new Date(user.planStartedAt).getTime();
     const end = new Date(user.planValidTill).getTime();
     if (Number.isNaN(start) || Number.isNaN(end) || end <= start) return 100;
@@ -221,7 +226,7 @@ export default function PlanBillingPage() {
     URL.revokeObjectURL(url);
   };
 
-  const handleRenew = async () => {
+  const handlePayOrRenew = async () => {
     if (!user || paying || verifying) return;
     setError(null);
     setNotice(null);
@@ -297,9 +302,7 @@ export default function PlanBillingPage() {
       rzp.open();
     } catch (err) {
       setError(
-        err instanceof Error
-          ? err.message
-          : "Unable to open Razorpay Checkout."
+        err instanceof Error ? err.message : "Unable to open Razorpay Checkout."
       );
       setPaying(false);
       setVerifying(false);
@@ -307,266 +310,270 @@ export default function PlanBillingPage() {
   };
 
   return (
-    <main className="pb-page">
-      {/* Header */}
-      <header className="pb-hero">
-        <div>
-          <span className="pb-eyebrow">
-            <span className="pb-eyebrow__dot" />
-            <span>Subscription &amp; Billing</span>
-            {USE_MOCK && <span className="pb-mock-tag">Demo Mode</span>}
-          </span>
-          <h1>
-            Plan Details &amp; <span>Payment History</span>
-          </h1>
-          <p>
-            View your active JervixMail subscription, validity dates, included
-            features, and every Razorpay transaction in one place.
-          </p>
+    <main className="bp-page">
+      {/* Open Clean Page Header */}
+      <header className="bp-topbar">
+        <div className="bp-topbar__title">
+          <h1>Billing &amp; Plan</h1>
+          <p>Manage your workspace subscription, validity, and Razorpay receipts.</p>
         </div>
 
-        <div className="pb-hero__actions">
+        <div className="bp-topbar__actions">
+          {USE_MOCK && <span className="bp-demo-badge">Demo Mode</span>}
           <button
             type="button"
-            className="pb-btn pb-btn--ghost"
+            className="bp-refresh-btn"
             onClick={() => void loadData(true)}
             disabled={refreshing || loading}
           >
-            <RefreshCw size={14} className={refreshing ? "pb-spin" : ""} />
-            <span>{refreshing ? "Refreshing..." : "Refresh"}</span>
+            <RefreshCw size={14} className={refreshing ? "bp-spin" : ""} />
+            <span>{refreshing ? "Syncing..." : "Refresh"}</span>
           </button>
-
-          {!superAdmin && (
-            <button
-              type="button"
-              className="pb-btn pb-btn--primary"
-              onClick={() => void handleRenew()}
-              disabled={paying || verifying}
-            >
-              <CreditCard size={15} />
-              <span>
-                {verifying
-                  ? "Verifying..."
-                  : paying
-                    ? "Opening Razorpay..."
-                    : hasActive
-                      ? "Renew Plan — ₹499/mo"
-                      : "Activate Pro — ₹499/mo"}
-              </span>
-            </button>
-          )}
         </div>
       </header>
 
       {notice && (
-        <div className="ec-banner ec-banner--success" role="status">
+        <div className="bp-alert bp-alert--success" role="status">
+          <CheckCircle2 size={16} />
           <span>{notice}</span>
           <button type="button" onClick={() => setNotice(null)} aria-label="Dismiss">
-            ✕
+            ×
           </button>
         </div>
       )}
 
       {error && (
-        <div className="ec-banner ec-banner--error" role="alert">
+        <div className="bp-alert bp-alert--error" role="alert">
+          <AlertCircle size={16} />
           <span>{error}</span>
           <button type="button" onClick={() => setError(null)} aria-label="Dismiss">
-            ✕
+            ×
           </button>
         </div>
       )}
 
-      {/* KPI Strip */}
-      <section className="pb-kpi-grid" aria-label="Billing summary">
-        <article className="pb-kpi">
-          <span className="pb-kpi__icon pb-kpi__icon--teal">
-            <ShieldCheck size={17} />
-          </span>
-          <div>
-            <span>Current Plan</span>
-            <strong>{superAdmin ? "Super Admin" : formatPlanName(user?.plan)}</strong>
-            <small>{superAdmin ? "Unlimited workspace access" : "₹499 / month · pro_499"}</small>
-          </div>
-        </article>
+      {/* Hero Flagship Plan Banner */}
+      <section className="bp-hero-card" aria-label="Current subscription">
+        <div className="bp-hero-card__glow" aria-hidden="true" />
 
-        <article className="pb-kpi">
-          <span className="pb-kpi__icon pb-kpi__icon--blue">
-            <CalendarClock size={17} />
-          </span>
-          <div>
-            <span>Plan Status</span>
-            <strong className={hasActive ? "is-ok" : "is-warn"}>
+        <div className="bp-hero-card__main">
+          <div className="bp-hero-card__badges">
+            <span
+              className={`bp-live-pill${
+                superAdmin ? " is-admin" : hasActive ? " is-active" : " is-inactive"
+              }`}
+            >
+              <span className="bp-live-pill__dot" />
               {superAdmin
-                ? "Exempt (Active)"
+                ? "Super Admin · Exempt"
                 : hasActive
-                  ? "Active"
-                  : user?.subscriptionStatus
-                    ? user.subscriptionStatus.charAt(0).toUpperCase() +
-                      user.subscriptionStatus.slice(1)
+                  ? "Active Plan"
+                  : user?.subscriptionStatus === "expired"
+                    ? "Expired"
                     : "Inactive"}
-            </strong>
-            <small>
-              {superAdmin
-                ? "Always active"
-                : daysLeft !== null
-                  ? `${daysLeft} day${daysLeft === 1 ? "" : "s"} remaining`
-                  : "Activate to unlock sending"}
-            </small>
-          </div>
-        </article>
-
-        <article className="pb-kpi">
-          <span className="pb-kpi__icon pb-kpi__icon--violet">
-            <Receipt size={17} />
-          </span>
-          <div>
-            <span>Total Paid</span>
-            <strong>
-              {loading ? "—" : formatPaymentAmount(stats.totalPaidPaise, "INR")}
-            </strong>
-            <small>
-              {loading
-                ? "Loading transactions..."
-                : `${stats.paidCount} successful payment${stats.paidCount === 1 ? "" : "s"}`}
-            </small>
-          </div>
-        </article>
-
-        <article className="pb-kpi">
-          <span className="pb-kpi__icon pb-kpi__icon--slate">
-            <CreditCard size={17} />
-          </span>
-          <div>
-            <span>Transactions</span>
-            <strong>{loading ? "—" : stats.totalCount}</strong>
-            <small>
-              {loading
-                ? "Checking..."
-                : stats.failedCount > 0
-                  ? `${stats.failedCount} failed / cancelled`
-                  : "All payments healthy"}
-            </small>
-          </div>
-        </article>
-      </section>
-
-      {/* Current Plan Details + Included Features */}
-      <section className="pb-details-grid">
-        <article className="pb-card">
-          <div className="pb-card__head">
-            <div>
-              <span className="pb-kicker">Plan Details</span>
-              <h2>{superAdmin ? "Super Admin Access" : "JervixMail Pro (₹499/month)"}</h2>
-            </div>
-            <span className={`pb-status-pill${hasActive ? " is-paid" : " is-failed"}`}>
-              {superAdmin ? "Unlimited" : hasActive ? "Active" : "Inactive"}
+            </span>
+            <span className="bp-code-tag">
+              {superAdmin ? "super_admin" : user?.plan || "pro_499"}
             </span>
           </div>
 
-          <div className="pb-meta-grid">
-            <div>
-              <span>Workspace</span>
-              <strong>{user?.companyName || "—"}</strong>
+          <h2>{superAdmin ? "Unlimited Admin Access" : "JervixMail Pro"}</h2>
+          <p className="bp-hero-card__sub">
+            {user?.companyName || "Workspace"} &middot; {user?.email || "—"}
+          </p>
+
+          <div className="bp-hero-stats">
+            <div className="bp-hero-stat">
+              <span>Started</span>
+              <strong>{superAdmin ? "Always on" : formatDate(user?.planStartedAt)}</strong>
             </div>
-            <div>
-              <span>Account Email</span>
-              <strong>{user?.email || "—"}</strong>
-            </div>
-            <div>
-              <span>Approval Status</span>
-              <strong className="is-ok">
-                {user?.approvalStatus
-                  ? user.approvalStatus.charAt(0).toUpperCase() +
-                    user.approvalStatus.slice(1)
-                  : "Approved"}
-              </strong>
-            </div>
-            <div>
-              <span>Plan Code</span>
-              <code>{superAdmin ? "super_admin" : user?.plan || "pro_499"}</code>
-            </div>
-            <div>
-              <span>Started On</span>
-              <strong>{superAdmin ? "Always active" : formatDate(user?.planStartedAt)}</strong>
-            </div>
-            <div>
-              <span>Valid Till</span>
+            <div className="bp-hero-stat">
+              <span>Valid till</span>
               <strong>{superAdmin ? "No expiry" : formatDate(user?.planValidTill)}</strong>
+            </div>
+            <div className="bp-hero-stat">
+              <span>Time left</span>
+              <strong>
+                {superAdmin
+                  ? "Unlimited"
+                  : daysLeft !== null
+                    ? `${daysLeft} day${daysLeft === 1 ? "" : "s"}`
+                    : "—"}
+              </strong>
             </div>
           </div>
 
           {!superAdmin && hasActive && user?.planStartedAt && user?.planValidTill && (
-            <div className="pb-cycle-wrap">
-              <div className="pb-cycle-wrap__top">
-                <span>Current 30-day billing cycle</span>
-                <strong>
-                  {daysLeft !== null ? `${daysLeft} days left` : `${cyclePct}% elapsed`}
-                </strong>
+            <div className="bp-progress">
+              <div className="bp-progress__track">
+                <div className="bp-progress__fill" style={{ width: `${cyclePct}%` }} />
               </div>
-              <div className="pb-cycle-bar">
-                <div style={{ width: `${cyclePct}%` }} />
-              </div>
+              <span>{cyclePct}% of 30-day cycle used</span>
             </div>
           )}
+        </div>
 
-          {!superAdmin && (
-            <div className="pb-card__foot">
-              <span className="pb-card__hint">
-                Need the standalone checkout screen?{" "}
-                <Link to="/billing">Open Payment Gate</Link>
-              </span>
-              <button
-                type="button"
-                className="pb-btn pb-btn--primary pb-btn--sm"
-                onClick={() => navigate("/billing")}
-              >
-                {hasActive ? "Manage / Renew" : "Pay ₹499 / Month"}
-              </button>
-            </div>
-          )}
-        </article>
-
-        <article className="pb-card">
-          <div className="pb-card__head">
-            <div>
-              <span className="pb-kicker">
-                <Sparkles size={12} /> Included Features
-              </span>
-              <h2>What&rsquo;s in your plan</h2>
-            </div>
+        <div className="bp-hero-card__cta">
+          <div className="bp-price-stack">
+            <span className="bp-price-stack__label">
+              {superAdmin ? "Workspace Tier" : "Monthly Billing"}
+            </span>
+            {superAdmin ? (
+              <div className="bp-price-stack__amount">
+                <strong>Free</strong>
+              </div>
+            ) : (
+              <div className="bp-price-stack__amount">
+                <span className="bp-cur">₹</span>
+                <strong>499</strong>
+                <span className="bp-per">/mo</span>
+              </div>
+            )}
           </div>
 
-          <ul className="pb-feature-list">
+          {!superAdmin ? (
+            <>
+              <button
+                type="button"
+                className="bp-cta-btn"
+                onClick={() => void handlePayOrRenew()}
+                disabled={paying || verifying}
+              >
+                <CreditCard size={16} />
+                <span>
+                  {verifying
+                    ? "Verifying..."
+                    : paying
+                      ? "Opening Checkout..."
+                      : hasActive
+                        ? "Renew for ₹499"
+                        : "Activate Pro — ₹499"}
+                </span>
+              </button>
+              <span className="bp-secure-note">
+                <ShieldCheck size={13} />
+                Razorpay · UPI, Cards, NetBanking
+              </span>
+            </>
+          ) : (
+            <span className="bp-admin-note">
+              <ShieldCheck size={14} />
+              Exempt from monthly billing
+            </span>
+          )}
+        </div>
+      </section>
+
+      {/* Clean 3-Stat Metrics Row */}
+      <section className="bp-metrics" aria-label="Payment totals">
+        <div className="bp-metric">
+          <div className="bp-metric__icon bp-metric__icon--teal">
+            <Receipt size={17} />
+          </div>
+          <div className="bp-metric__copy">
+            <span>Total Paid</span>
+            <strong>
+              {loading ? "—" : formatPaymentAmount(stats.totalPaidPaise, "INR")}
+            </strong>
+          </div>
+        </div>
+
+        <div className="bp-metric">
+          <div className="bp-metric__icon bp-metric__icon--green">
+            <CheckCircle2 size={17} />
+          </div>
+          <div className="bp-metric__copy">
+            <span>Successful Payments</span>
+            <strong>{loading ? "—" : stats.paidCount}</strong>
+          </div>
+        </div>
+
+        <div className="bp-metric">
+          <div className="bp-metric__icon bp-metric__icon--amber">
+            <Clock size={17} />
+          </div>
+          <div className="bp-metric__copy">
+            <span>Pending / Failed</span>
+            <strong>{loading ? "—" : stats.pendingCount + stats.failedCount}</strong>
+          </div>
+        </div>
+      </section>
+
+      {/* Modern 2-Column Info Grid */}
+      <section className="bp-info-grid">
+        <article className="bp-panel">
+          <div className="bp-panel__head">
+            <h3>Included in JervixMail Pro</h3>
+            <span className="bp-panel__tag">6 core tools</span>
+          </div>
+          <ul className="bp-features">
             {PRO_FEATURES.map((feat) => (
               <li key={feat}>
-                <CheckCircle2 size={15} />
+                <span className="bp-features__check">
+                  <Check size={12} />
+                </span>
                 <span>{feat}</span>
               </li>
             ))}
           </ul>
         </article>
+
+        <article className="bp-panel">
+          <div className="bp-panel__head">
+            <h3>Billing Summary</h3>
+          </div>
+          <dl className="bp-kv">
+            <div>
+              <dt>Workspace</dt>
+              <dd>{user?.companyName || "—"}</dd>
+            </div>
+            <div>
+              <dt>Account Email</dt>
+              <dd className="bp-kv__email">
+                <Mail size={13} />
+                <span>{user?.email || "—"}</span>
+              </dd>
+            </div>
+            <div>
+              <dt>Approval Status</dt>
+              <dd className="is-ok">
+                {user?.approvalStatus
+                  ? user.approvalStatus.charAt(0).toUpperCase() +
+                    user.approvalStatus.slice(1)
+                  : "Approved"}
+              </dd>
+            </div>
+            <div>
+              <dt>Billing Cycle</dt>
+              <dd>
+                <Calendar size={13} />
+                <span>{superAdmin ? "Unlimited" : "30 days per renewal"}</span>
+              </dd>
+            </div>
+          </dl>
+        </article>
       </section>
 
-      {/* Payment History Table */}
-      <section className="pb-card" aria-label="Payment history">
-        <div className="pb-card__head pb-card__head--wrap">
-          <div>
-            <span className="pb-kicker">Transactions</span>
-            <h2>Payment History</h2>
+      {/* Responsive Payment History (Table on Desktop, Cards on Mobile) */}
+      <section className="bp-panel bp-history" aria-label="Payment history">
+        <div className="bp-history__head">
+          <div className="bp-history__title">
+            <h3>Payment History</h3>
+            <span className="bp-count-pill">{filtered.length}</span>
           </div>
 
-          <div className="pb-history-tools">
-            <label className="pb-search">
+          <div className="bp-history__controls">
+            <label className="bp-search">
               <Search size={14} />
               <input
                 type="search"
-                placeholder="Search order ID, payment ID, status..."
+                placeholder="Search ID, method, status..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
             </label>
 
-            <div className="pb-filter-pills" role="tablist" aria-label="Filter payments">
+            <div className="bp-seg" role="tablist" aria-label="Filter payments">
               {(["all", "paid", "pending", "failed"] as const).map((tab) => (
                 <button
                   key={tab}
@@ -584,83 +591,81 @@ export default function PlanBillingPage() {
             {filtered.length > 0 && (
               <button
                 type="button"
-                className="pb-btn pb-btn--ghost pb-btn--sm"
+                className="bp-export-btn"
                 onClick={handleExportCsv}
               >
                 <Download size={14} />
-                <span>Export CSV</span>
+                <span>CSV</span>
               </button>
             )}
           </div>
         </div>
 
         {loading ? (
-          <div className="pb-empty">
-            <RefreshCw size={18} className="pb-spin" />
+          <div className="bp-state">
+            <RefreshCw size={18} className="bp-spin" />
             <p>Loading payment history...</p>
           </div>
         ) : storageMode === "unavailable" ? (
-          <div className="pb-empty">
-            <span className="pb-empty__icon">
-              <Receipt size={22} />
+          <div className="bp-state">
+            <span className="bp-state__icon">
+              <Receipt size={20} />
             </span>
-            <strong>Payment history API not connected yet</strong>
+            <strong>Payment history unavailable</strong>
             <p>
-              This page checks <code>GET /api/v1/payments/history</code>. Once your
-              backend exposes that endpoint, every Razorpay order and receipt will
-              appear here automatically.
+              Transactions will appear here automatically once{" "}
+              <code>GET /api/v1/payments/history</code> is live.
             </p>
           </div>
         ) : payments.length === 0 ? (
-          <div className="pb-empty">
-            <span className="pb-empty__icon">
-              <Receipt size={22} />
+          <div className="bp-state">
+            <span className="bp-state__icon">
+              <Receipt size={20} />
             </span>
-            <strong>No payments recorded yet</strong>
+            <strong>No transactions yet</strong>
             <p>
               {superAdmin
-                ? "Super Admin workspaces are exempt from billing, so no charges are recorded."
-                : "Your Razorpay payments, order IDs, and validity dates will show up here after checkout."}
+                ? "Super Admin workspaces are exempt from billing."
+                : "Your Razorpay payments and receipts will appear here after checkout."}
             </p>
           </div>
+        ) : filtered.length === 0 ? (
+          <div className="bp-state">
+            <strong>No matching payments</strong>
+            <p>Try clearing your search or switching the status filter.</p>
+          </div>
         ) : (
-          <div className="pb-table-wrap">
-            <table className="pb-table">
-              <thead>
-                <tr>
-                  <th>Date</th>
-                  <th>Plan</th>
-                  <th>Amount</th>
-                  <th>Status</th>
-                  <th>Method</th>
-                  <th>Order / Payment ID</th>
-                  <th>Valid Till</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filtered.length === 0 ? (
+          <>
+            {/* Desktop Table */}
+            <div className="bp-table-wrap">
+              <table className="bp-table">
+                <thead>
                   <tr>
-                    <td colSpan={7} className="pb-table__empty">
-                      No transactions match your search or status filter.
-                    </td>
+                    <th>Date</th>
+                    <th>Plan</th>
+                    <th>Status</th>
+                    <th>Method</th>
+                    <th>Reference IDs</th>
+                    <th>Valid Till</th>
+                    <th className="bp-right">Amount</th>
                   </tr>
-                ) : (
-                  filtered.map((pay) => {
+                </thead>
+                <tbody>
+                  {filtered.map((pay) => {
                     const bucket = getStatusBucket(pay.status);
                     return (
                       <tr key={pay.id}>
-                        <td className="pb-nowrap">
-                          <span>{formatDateTime(pay.paidAt || pay.createdAt)}</span>
+                        <td className="bp-nowrap">
+                          <span className="bp-date">
+                            {formatDateTime(pay.paidAt || pay.createdAt)}
+                          </span>
                         </td>
                         <td>
                           <strong>{formatPlanName(pay.plan)}</strong>
                           <small>{pay.plan}</small>
                         </td>
-                        <td className="pb-nowrap">
-                          <strong>{formatPaymentAmount(pay.amountPaise, pay.currency)}</strong>
-                        </td>
                         <td>
-                          <span className={`pb-status-pill is-${bucket}`}>
+                          <span className={`bp-status is-${bucket}`}>
                             {bucket === "paid" ? (
                               <CheckCircle2 size={12} />
                             ) : bucket === "failed" ? (
@@ -673,22 +678,20 @@ export default function PlanBillingPage() {
                             </span>
                           </span>
                           {pay.failureReason && (
-                            <small className="pb-fail-note" title={pay.failureReason}>
-                              <AlertCircle size={11} />
+                            <small className="bp-err" title={pay.failureReason}>
                               {pay.failureReason}
                             </small>
                           )}
                         </td>
-                        <td>{pay.method || "Razorpay"}</td>
+                        <td className="bp-cap">{pay.method || "Razorpay"}</td>
                         <td>
-                          <div className="pb-id-row">
+                          <div className="bp-id">
                             <code title={pay.orderId}>{pay.orderId}</code>
                             <button
                               type="button"
-                              className="pb-copy-btn"
                               onClick={() => handleCopy(pay.orderId)}
-                              title="Copy Order ID"
                               aria-label="Copy Order ID"
+                              title="Copy Order ID"
                             >
                               {copiedId === pay.orderId ? (
                                 <Check size={12} />
@@ -698,14 +701,13 @@ export default function PlanBillingPage() {
                             </button>
                           </div>
                           {pay.paymentId && (
-                            <div className="pb-id-row pb-id-row--sub">
+                            <div className="bp-id bp-id--muted">
                               <code title={pay.paymentId}>{pay.paymentId}</code>
                               <button
                                 type="button"
-                                className="pb-copy-btn"
                                 onClick={() => handleCopy(pay.paymentId!)}
-                                title="Copy Payment ID"
                                 aria-label="Copy Payment ID"
+                                title="Copy Payment ID"
                               >
                                 {copiedId === pay.paymentId ? (
                                   <Check size={12} />
@@ -716,16 +718,79 @@ export default function PlanBillingPage() {
                             </div>
                           )}
                         </td>
-                        <td className="pb-nowrap">
+                        <td className="bp-nowrap">
                           {pay.planValidTill ? formatDate(pay.planValidTill) : "—"}
+                        </td>
+                        <td className="bp-right bp-nowrap">
+                          <strong className="bp-amt">
+                            {formatPaymentAmount(pay.amountPaise, pay.currency)}
+                          </strong>
                         </td>
                       </tr>
                     );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Mobile Responsive Transaction Cards */}
+            <div className="bp-mobile-list">
+              {filtered.map((pay) => {
+                const bucket = getStatusBucket(pay.status);
+                return (
+                  <article className="bp-mcard" key={pay.id}>
+                    <div className="bp-mcard__top">
+                      <div>
+                        <strong>{formatPlanName(pay.plan)}</strong>
+                        <small>{formatDateTime(pay.paidAt || pay.createdAt)}</small>
+                      </div>
+                      <div className="bp-mcard__right">
+                        <strong className="bp-amt">
+                          {formatPaymentAmount(pay.amountPaise, pay.currency)}
+                        </strong>
+                        <span className={`bp-status is-${bucket}`}>
+                          {pay.status.charAt(0).toUpperCase() + pay.status.slice(1)}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="bp-mcard__meta">
+                      <div>
+                        <span>Method</span>
+                        <strong className="bp-cap">{pay.method || "Razorpay"}</strong>
+                      </div>
+                      <div>
+                        <span>Valid Till</span>
+                        <strong>
+                          {pay.planValidTill ? formatDate(pay.planValidTill) : "—"}
+                        </strong>
+                      </div>
+                    </div>
+
+                    <div className="bp-mcard__ids">
+                      <div className="bp-id">
+                        <code>{pay.paymentId || pay.orderId}</code>
+                        <button
+                          type="button"
+                          onClick={() => handleCopy(pay.paymentId || pay.orderId)}
+                          aria-label="Copy Reference ID"
+                        >
+                          {copiedId === (pay.paymentId || pay.orderId) ? (
+                            <Check size={12} />
+                          ) : (
+                            <Copy size={12} />
+                          )}
+                        </button>
+                      </div>
+                      {pay.failureReason && (
+                        <small className="bp-err">{pay.failureReason}</small>
+                      )}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          </>
         )}
       </section>
     </main>
