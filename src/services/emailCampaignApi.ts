@@ -572,6 +572,28 @@ const LOCAL_PREVIEW_ASSETS: Record<string, string> = {
     "/assets/bamboo-icon-bulk.png",
   "https://mail.jervix.com/assets/bamboo-icon-india.png":
     "/assets/bamboo-icon-india.png",
+  "https://mail.jervix.com/assets/bamboo-motif-stalk-left.png":
+    "/assets/bamboo-motif-stalk-left.png",
+  "https://mail.jervix.com/assets/bamboo-motif-leaf-right.png":
+    "/assets/bamboo-motif-leaf-right.png",
+  "https://mail.jervix.com/assets/bamboo-motif-sprout.png":
+    "/assets/bamboo-motif-sprout.png",
+  "https://mail.jervix.com/assets/bamboo-motif-weave.png":
+    "/assets/bamboo-motif-weave.png",
+  "https://mail.jervix.com/assets/bamboo-motif-drop.png":
+    "/assets/bamboo-motif-drop.png",
+  "https://mail.jervix.com/assets/bamboo-motif-sprig.png":
+    "/assets/bamboo-motif-sprig.png",
+  "https://mail.jervix.com/assets/bamboo-motif-sprig-light.png":
+    "/assets/bamboo-motif-sprig-light.png",
+  "https://mail.jervix.com/assets/bamboo-badge-raw.png":
+    "/assets/bamboo-badge-raw.png",
+  "https://mail.jervix.com/assets/bamboo-badge-products.png":
+    "/assets/bamboo-badge-products.png",
+  "https://mail.jervix.com/assets/bamboo-icon-leaf-sm.png":
+    "/assets/bamboo-icon-leaf-sm.png",
+  "https://mail.jervix.com/assets/bamboo-scatter-bg.png":
+    "/assets/bamboo-scatter-bg.png",
   "https://mail.jervix.com/assets/bag-hero-atelier.png":
     "/assets/bag-hero-atelier.png",
   "https://mail.jervix.com/assets/bag-prod-tote.png":
