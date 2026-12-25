@@ -175,9 +175,34 @@ export default function ContactsPage() {
     [leads]
   );
 
+  const scopedLeads = useMemo(() => {
+    return leads.filter((l) => {
+      if (activeGroup === ALL_GROUPS) return true;
+      if (activeGroup === UNGROUPED) return !l.groups || l.groups.length === 0;
+      return (l.groups || []).some(
+        (g) => g.toLowerCase() === activeGroup.toLowerCase()
+      );
+    });
+  }, [leads, activeGroup]);
+
+  const scopedActiveCount = useMemo(
+    () => scopedLeads.filter((l) => isLeadSendable(l)).length,
+    [scopedLeads]
+  );
+
+  const scopedBouncedLeads = useMemo(
+    () => scopedLeads.filter((l) => Boolean(l.bounced)),
+    [scopedLeads]
+  );
+
+  const scopedUnsubscribedCount = useMemo(
+    () => scopedLeads.filter((l) => Boolean(l.unsubscribed) && !l.bounced).length,
+    [scopedLeads]
+  );
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return leads.filter((l) => {
+    return scopedLeads.filter((l) => {
       const matchesStatus =
         statusFilter === "all"
           ? true
@@ -186,14 +211,6 @@ export default function ContactsPage() {
             : statusFilter === "unsubscribed"
               ? Boolean(l.unsubscribed) && !l.bounced
               : isLeadSendable(l);
-      const matchesGroup =
-        activeGroup === ALL_GROUPS
-          ? true
-          : activeGroup === UNGROUPED
-            ? !l.groups || l.groups.length === 0
-            : (l.groups || []).some(
-                (g) => g.toLowerCase() === activeGroup.toLowerCase()
-              );
       const matchesSearch =
         !q ||
         l.name.toLowerCase().includes(q) ||
@@ -206,9 +223,9 @@ export default function ContactsPage() {
         (l.location || "").toLowerCase().includes(q) ||
         (l.category || "").toLowerCase().includes(q) ||
         (l.groups || []).some((g) => g.toLowerCase().includes(q));
-      return matchesStatus && matchesGroup && matchesSearch;
+      return matchesStatus && matchesSearch;
     });
-  }, [leads, activeGroup, statusFilter, search]);
+  }, [scopedLeads, statusFilter, search]);
 
   const selectableFiltered = useMemo(
     () => filtered.filter((l) => isLeadSendable(l)),
@@ -934,11 +951,11 @@ export default function ContactsPage() {
               </div>
 
               <div className="ct-main__head-actions">
-                {statusFilter === "bounced" && bouncedLeads.length > 0 && (
+                {statusFilter === "bounced" && scopedBouncedLeads.length > 0 && (
                   <button
                     type="button"
                     className="ec-btn ec-btn--ghost ec-btn--sm"
-                    onClick={() => exportBouncedContactsCsv(bouncedLeads)}
+                    onClick={() => exportBouncedContactsCsv(scopedBouncedLeads)}
                   >
                     <Download size={13} />
                     <span>Export Bounced CSV</span>
@@ -988,7 +1005,7 @@ export default function ContactsPage() {
                   }}
                 >
                   <span>Active</span>
-                  <span className="ct-status-tab__count">{activeCount}</span>
+                  <span className="ct-status-tab__count">{scopedActiveCount}</span>
                 </button>
                 <button
                   type="button"
@@ -1001,7 +1018,7 @@ export default function ContactsPage() {
                   }}
                 >
                   <span>Bounced</span>
-                  <span className="ct-status-tab__count">{bouncedLeads.length}</span>
+                  <span className="ct-status-tab__count">{scopedBouncedLeads.length}</span>
                 </button>
                 <button
                   type="button"
@@ -1014,7 +1031,7 @@ export default function ContactsPage() {
                   }}
                 >
                   <span>Unsubscribed</span>
-                  <span className="ct-status-tab__count">{unsubscribedCount}</span>
+                  <span className="ct-status-tab__count">{scopedUnsubscribedCount}</span>
                 </button>
                 <button
                   type="button"
@@ -1022,7 +1039,7 @@ export default function ContactsPage() {
                   onClick={() => setStatusFilter("all")}
                 >
                   <span>All</span>
-                  <span className="ct-status-tab__count">{leads.length}</span>
+                  <span className="ct-status-tab__count">{scopedLeads.length}</span>
                 </button>
               </div>
 
