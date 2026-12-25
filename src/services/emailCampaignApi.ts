@@ -594,6 +594,52 @@ const LOCAL_PREVIEW_ASSETS: Record<string, string> = {
     "/assets/bamboo-icon-leaf-sm.png",
   "https://mail.jervix.com/assets/bamboo-scatter-bg.png":
     "/assets/bamboo-scatter-bg.png",
+  "https://mail.jervix.com/assets/cafe-hero-banner.jpg":
+    "/assets/cafe-hero-banner.jpg",
+  "https://mail.jervix.com/assets/cafe-prod-beans.jpg":
+    "/assets/cafe-prod-beans.jpg",
+  "https://mail.jervix.com/assets/cafe-prod-tea.jpg":
+    "/assets/cafe-prod-tea.jpg",
+  "https://mail.jervix.com/assets/cafe-prod-coldbrew.jpg":
+    "/assets/cafe-prod-coldbrew.jpg",
+  "https://mail.jervix.com/assets/cafe-prod-chai.jpg":
+    "/assets/cafe-prod-chai.jpg",
+  "https://mail.jervix.com/assets/cafe-prod-cocoa.jpg":
+    "/assets/cafe-prod-cocoa.jpg",
+  "https://mail.jervix.com/assets/cafe-prod-refresher.jpg":
+    "/assets/cafe-prod-refresher.jpg",
+  "https://mail.jervix.com/assets/cafe-crest.png":
+    "/assets/cafe-crest.png",
+  "https://mail.jervix.com/assets/cafe-divider.png":
+    "/assets/cafe-divider.png",
+  "https://mail.jervix.com/assets/cafe-sprig-light.png":
+    "/assets/cafe-sprig-light.png",
+  "https://mail.jervix.com/assets/cafe-motif-beans.png":
+    "/assets/cafe-motif-beans.png",
+  "https://mail.jervix.com/assets/cafe-motif-cup.png":
+    "/assets/cafe-motif-cup.png",
+  "https://mail.jervix.com/assets/cafe-motif-tea.png":
+    "/assets/cafe-motif-tea.png",
+  "https://mail.jervix.com/assets/cafe-motif-iced.png":
+    "/assets/cafe-motif-iced.png",
+  "https://mail.jervix.com/assets/cafe-motif-spice.png":
+    "/assets/cafe-motif-spice.png",
+  "https://mail.jervix.com/assets/cafe-icon-bean-sm.png":
+    "/assets/cafe-icon-bean-sm.png",
+  "https://mail.jervix.com/assets/cafe-badge-raw.png":
+    "/assets/cafe-badge-raw.png",
+  "https://mail.jervix.com/assets/cafe-badge-ready.png":
+    "/assets/cafe-badge-ready.png",
+  "https://mail.jervix.com/assets/cafe-trust-fresh.png":
+    "/assets/cafe-trust-fresh.png",
+  "https://mail.jervix.com/assets/cafe-trust-cup.png":
+    "/assets/cafe-trust-cup.png",
+  "https://mail.jervix.com/assets/cafe-trust-bulk.png":
+    "/assets/cafe-trust-bulk.png",
+  "https://mail.jervix.com/assets/cafe-trust-india.png":
+    "/assets/cafe-trust-india.png",
+  "https://mail.jervix.com/assets/cafe-scatter-bg.png":
+    "/assets/cafe-scatter-bg.png",
   "https://mail.jervix.com/assets/bag-hero-atelier.png":
     "/assets/bag-hero-atelier.png",
   "https://mail.jervix.com/assets/bag-prod-tote.png":
