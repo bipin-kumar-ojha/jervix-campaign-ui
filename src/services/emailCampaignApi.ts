@@ -498,6 +498,28 @@ function writeLocal<T>(key: string, value: T) {
 }
 
 const LOCAL_PREVIEW_ASSETS: Record<string, string> = {
+  "https://mail.jervix.com/assets/apparel-hero-edit.jpg":
+    "/assets/apparel-hero-edit.jpg",
+  "https://mail.jervix.com/assets/apparel-card-kurta.jpg":
+    "/assets/apparel-card-kurta.jpg",
+  "https://mail.jervix.com/assets/apparel-card-shirt.jpg":
+    "/assets/apparel-card-shirt.jpg",
+  "https://mail.jervix.com/assets/apparel-card-coord.jpg":
+    "/assets/apparel-card-coord.jpg",
+  "https://mail.jervix.com/assets/apparel-card-festive.jpg":
+    "/assets/apparel-card-festive.jpg",
+  "https://mail.jervix.com/assets/apparel-fabric-banner.jpg":
+    "/assets/apparel-fabric-banner.jpg",
+  "https://mail.jervix.com/assets/apparel-icon-shipping.png":
+    "/assets/apparel-icon-shipping.png",
+  "https://mail.jervix.com/assets/apparel-icon-returns.png":
+    "/assets/apparel-icon-returns.png",
+  "https://mail.jervix.com/assets/apparel-icon-craft.png":
+    "/assets/apparel-icon-craft.png",
+  "https://mail.jervix.com/assets/apparel-icon-secure.png":
+    "/assets/apparel-icon-secure.png",
+  "https://mail.jervix.com/assets/apparel-divider.png":
+    "/assets/apparel-divider.png",
   "https://mail.jervix.com/assets/jm-sample-fashion.jpg":
     "/assets/jm-sample-fashion.jpg",
   "https://mail.jervix.com/assets/jm-sample-grocery.jpg":
