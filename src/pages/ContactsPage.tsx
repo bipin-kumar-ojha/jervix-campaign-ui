@@ -506,10 +506,56 @@ export default function ContactsPage() {
     fileName: string;
     assignedGroups: string[];
     rows?: CsvRecipientRow[];
+    skippedDuplicates?: Array<{ email: string; detail: string }>;
   }) => {
-    const rows = payload.rows ?? parseRecipientsCsv(payload.csvText);
-    if (rows.length === 0) {
-      setError("No rows found in the CSV.");
+    const incomingRows = payload.rows ?? parseRecipientsCsv(payload.csvText);
+    const localExistingDupes = (payload.skippedDuplicates || []).map((item) => ({
+      email: item.email,
+      reason: "already_exists" as const,
+      detail: item.detail,
+    }));
+
+    // Double-check against current state in case caller didn't pre-filter
+    const existingMap = new Map(leads.map((l) => [l.email.toLowerCase(), l]));
+    const rowsToSend: CsvRecipientRow[] = [];
+    for (const row of incomingRows) {
+      const existing = existingMap.get(row.email.trim().toLowerCase());
+      if (existing) {
+        const groupNote =
+          existing.groups && existing.groups.length > 0
+            ? `Group: ${existing.groups.join(", ")}`
+            : "Ungrouped";
+        localExistingDupes.push({
+          email: row.email,
+          reason: "already_exists",
+          detail: `Already saved (${existing.businessName && existing.businessName !== "—" ? `${existing.businessName} · ` : ""}${groupNote})`,
+        });
+      } else {
+        rowsToSend.push(row);
+      }
+    }
+
+    if (rowsToSend.length === 0) {
+      if (localExistingDupes.length > 0) {
+        setImportSummary({
+          success: true,
+          totalReceived: localExistingDupes.length,
+          importedCount: 0,
+          rejectedCount: localExistingDupes.length,
+          rejectedPreview: localExistingDupes.slice(0, 200),
+          rejectedTruncated: localExistingDupes.length > 200,
+          data: [],
+        });
+        setShowRejectedDetails(true);
+        setShowImportModal(false);
+        showToast(
+          `No new contacts imported — ${localExistingDupes.length} email${
+            localExistingDupes.length === 1 ? " already exists" : "s already exist"
+          }.`
+        );
+      } else {
+        setError("No rows found in the CSV.");
+      }
       return;
     }
 
@@ -517,12 +563,12 @@ export default function ContactsPage() {
     setError(null);
     try {
       const allGroupNames = new Set<string>(payload.assignedGroups);
-      rows.forEach((r) => r.groups.forEach((g) => allGroupNames.add(g)));
+      rowsToSend.forEach((r) => r.groups.forEach((g) => allGroupNames.add(g)));
       for (const groupName of allGroupNames) {
         await ensureGroupExists(groupName);
       }
 
-      const batchPayload = rows.map((row) => ({
+      const batchPayload = rowsToSend.map((row) => ({
         name: row.name,
         email: row.email,
         businessName: row.businessName,
@@ -535,8 +581,16 @@ export default function ContactsPage() {
       }));
 
       const res = await importLeads(batchPayload);
-      setImportSummary(res);
-      setShowRejectedDetails(res.rejectedCount > 0);
+      const mergedRejected = [...localExistingDupes, ...res.rejectedPreview];
+      const mergedRejectedCount = localExistingDupes.length + res.rejectedCount;
+      setImportSummary({
+        ...res,
+        totalReceived: res.totalReceived + localExistingDupes.length,
+        rejectedCount: mergedRejectedCount,
+        rejectedPreview: mergedRejected.slice(0, 200),
+        rejectedTruncated: res.rejectedTruncated || mergedRejected.length > 200,
+      });
+      setShowRejectedDetails(mergedRejectedCount > 0);
 
       if (res.data.length > 0) {
         setLeads((prev) => {
@@ -548,9 +602,9 @@ export default function ContactsPage() {
 
       setShowImportModal(false);
       showToast(
-        `Imported ${res.importedCount} of ${res.totalReceived} contact${
-          res.totalReceived === 1 ? "" : "s"
-        }${res.rejectedCount > 0 ? ` (${res.rejectedCount} skipped)` : ""}.`
+        `Imported ${res.importedCount} new contact${
+          res.importedCount === 1 ? "" : "s"
+        }${mergedRejectedCount > 0 ? ` (${mergedRejectedCount} skipped)` : ""}.`
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : "Bulk CSV import failed.");
@@ -1524,6 +1578,7 @@ export default function ContactsPage() {
         <ImportCsvModal
           groups={groups}
           defaultGroups={defaultModalGroups}
+          existingLeads={leads}
           importing={importing}
           onClose={() => setShowImportModal(false)}
           onCreateGroupInline={ensureGroupExists}

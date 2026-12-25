@@ -1365,6 +1365,7 @@ export function AssignGroupsModal({
 export function ImportCsvModal({
   groups,
   defaultGroups,
+  existingLeads = [],
   importing,
   onClose,
   onCreateGroupInline,
@@ -1372,6 +1373,7 @@ export function ImportCsvModal({
 }: {
   groups: ContactGroup[];
   defaultGroups: string[];
+  existingLeads?: CampaignLeadRecipient[];
   importing: boolean;
   onClose: () => void;
   onCreateGroupInline: (name: string) => Promise<void>;
@@ -1380,6 +1382,7 @@ export function ImportCsvModal({
     fileName: string;
     assignedGroups: string[];
     rows?: CsvRecipientRow[];
+    skippedDuplicates?: Array<{ email: string; detail: string }>;
   }) => Promise<void>;
 }) {
   const [selectedGroups, setSelectedGroups] = useState<string[]>(defaultGroups);
@@ -1387,11 +1390,20 @@ export function ImportCsvModal({
   const [fileName, setFileName] = useState("pasted-contacts.csv");
   const [isDragging, setIsDragging] = useState(false);
   const [showMapper, setShowMapper] = useState(false);
+  const [showDuplicates, setShowDuplicates] = useState(false);
   const [hasHeaderOverride, setHasHeaderOverride] = useState<boolean | undefined>(undefined);
   const [mappingOverride, setMappingOverride] = useState<CsvColumnMapping | null>(null);
   const [newGroup, setNewGroup] = useState("");
   const [groupFilter, setGroupFilter] = useState("");
   const [error, setError] = useState<string | null>(null);
+
+  const existingLeadMap = useMemo(() => {
+    const map = new Map<string, CampaignLeadRecipient>();
+    for (const lead of existingLeads) {
+      map.set(lead.email.trim().toLowerCase(), lead);
+    }
+    return map;
+  }, [existingLeads]);
 
   const table = useMemo(
     () => (csvText.trim() ? inspectRawCsv(csvText, hasHeaderOverride) : null),
@@ -1418,10 +1430,23 @@ export function ImportCsvModal({
     [table, activeMapping]
   );
 
-  const previewRows = useMemo(
-    () => (buildResult ? buildResult.rows.slice(0, 3) : []),
-    [buildResult]
-  );
+  // Split valid CSV rows into genuinely NEW vs ALREADY IN CONTACTS DB
+  const { newRows, duplicateDbRows } = useMemo(() => {
+    const fresh: CsvRecipientRow[] = [];
+    const dupes: Array<{ row: CsvRecipientRow; existing: CampaignLeadRecipient }> = [];
+    for (const row of buildResult?.rows || []) {
+      if (!row.valid) continue;
+      const existing = existingLeadMap.get(row.email.trim().toLowerCase());
+      if (existing) {
+        dupes.push({ row, existing });
+      } else {
+        fresh.push(row);
+      }
+    }
+    return { newRows: fresh, duplicateDbRows: dupes };
+  }, [buildResult, existingLeadMap]);
+
+  const previewRows = useMemo(() => newRows.slice(0, 3), [newRows]);
 
   const detectedFieldLabels = useMemo(() => {
     if (!table) return [];
@@ -1497,21 +1522,45 @@ export function ImportCsvModal({
       setError("We couldn't find an email column automatically — please pick it below.");
       return;
     }
-    const validRows = (buildResult?.rows || []).filter((r) => r.valid);
-    if (validRows.length === 0) {
-      setError("No valid email addresses found in this file.");
+    if (newRows.length === 0 && duplicateDbRows.length > 0) {
+      setShowDuplicates(true);
+      setError("All valid emails in this file are already saved in your contacts.");
+      return;
+    }
+    if (newRows.length === 0) {
+      setError("No valid new email addresses found in this file.");
       return;
     }
     setError(null);
+    const skippedDuplicates = duplicateDbRows.map(({ row, existing }) => {
+      const statusNote = existing.bounced
+        ? "Bounced"
+        : existing.unsubscribed
+          ? "Unsubscribed"
+          : "Active";
+      const groupNote =
+        existing.groups && existing.groups.length > 0
+          ? `Group: ${existing.groups.join(", ")}`
+          : "Ungrouped";
+      const bizNote =
+        existing.businessName && existing.businessName !== "—"
+          ? `${existing.businessName} · `
+          : "";
+      return {
+        email: row.email,
+        detail: `Already saved (${bizNote}${groupNote} · ${statusNote})`,
+      };
+    });
     await onConfirm({
       csvText,
       fileName,
       assignedGroups: selectedGroups,
-      rows: validRows,
+      rows: newRows,
+      skippedDuplicates,
     });
   };
 
-  const readyCount = buildResult?.validCount || 0;
+  const readyCount = newRows.length;
 
   return (
     <div className="ec-modal-backdrop" role="presentation" onClick={onClose}>
@@ -1653,11 +1702,28 @@ export function ImportCsvModal({
             <>
               <div className="ec-csv-stats">
                 <span className="ec-csv-stat ec-csv-stat--ok">
-                  <strong>{readyCount}</strong> ready to import
+                  <strong>{readyCount}</strong> new to import
                 </span>
+                {duplicateDbRows.length > 0 && (
+                  <button
+                    type="button"
+                    className="ec-csv-stat ec-csv-stat--warn"
+                    style={{
+                      background: "#fef3c7",
+                      border: "1px solid #fcd34d",
+                      color: "#92400e",
+                      cursor: "pointer",
+                      fontFamily: "inherit",
+                    }}
+                    onClick={() => setShowDuplicates((prev) => !prev)}
+                  >
+                    <strong>{duplicateDbRows.length}</strong> already in DB (skipped) ·{" "}
+                    {showDuplicates ? "Hide" : "View"}
+                  </button>
+                )}
                 {buildResult.duplicateCount > 0 && (
                   <span className="ec-csv-stat">
-                    <strong>{buildResult.duplicateCount}</strong> duplicate skipped
+                    <strong>{buildResult.duplicateCount}</strong> duplicate in file
                   </span>
                 )}
                 {buildResult.invalidCount > 0 && (
@@ -1680,12 +1746,52 @@ export function ImportCsvModal({
                 </button>
               </div>
 
+              {duplicateDbRows.length > 0 && showDuplicates && !showMapper && (
+                <div className="ec-csv-preview-wrap" style={{ maxHeight: 165, overflowY: "auto", borderColor: "#fde68a" }}>
+                  <table className="ec-csv-preview">
+                    <thead>
+                      <tr>
+                        <th>Already Saved Email (Will Skip)</th>
+                        <th>Existing Business</th>
+                        <th>Group(s)</th>
+                        <th>Status</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {duplicateDbRows.slice(0, 100).map(({ row, existing }) => (
+                        <tr key={row.id}>
+                          <td><strong>{row.email}</strong></td>
+                          <td>{existing.businessName || existing.name || "—"}</td>
+                          <td>
+                            {existing.groups && existing.groups.length > 0
+                              ? existing.groups.join(", ")
+                              : "Ungrouped"}
+                          </td>
+                          <td>
+                            {existing.bounced
+                              ? "Bounced"
+                              : existing.unsubscribed
+                                ? "Unsubscribed"
+                                : "Active"}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  {duplicateDbRows.length > 100 && (
+                    <div style={{ padding: "0.4rem 0.65rem", fontSize: "0.72rem", color: "#92400e", background: "#fffbeb" }}>
+                      Showing first 100 of {duplicateDbRows.length} duplicate emails already stored in your contacts.
+                    </div>
+                  )}
+                </div>
+              )}
+
               {previewRows.length > 0 && !showMapper && (
                 <div className="ec-csv-preview-wrap">
                   <table className="ec-csv-preview">
                     <thead>
                       <tr>
-                        <th>Email</th>
+                        <th>New Email</th>
                         <th>Name</th>
                         <th>Business</th>
                         <th>Phone</th>
@@ -1694,7 +1800,7 @@ export function ImportCsvModal({
                     </thead>
                     <tbody>
                       {previewRows.map((row) => (
-                        <tr key={row.id} className={row.valid ? "" : "is-invalid"}>
+                        <tr key={row.id}>
                           <td>
                             <strong>{row.email}</strong>
                           </td>
@@ -1706,6 +1812,22 @@ export function ImportCsvModal({
                       ))}
                     </tbody>
                   </table>
+                </div>
+              )}
+
+              {readyCount === 0 && duplicateDbRows.length > 0 && !showMapper && (
+                <div
+                  style={{
+                    background: "#fffbeb",
+                    border: "1px solid #fde68a",
+                    borderRadius: 10,
+                    color: "#92400e",
+                    fontSize: "0.8rem",
+                    padding: "0.65rem 0.85rem",
+                  }}
+                >
+                  All <strong>{duplicateDbRows.length}</strong> valid email
+                  {duplicateDbRows.length === 1 ? " is" : "s are"} already stored in your contacts — nothing new to import.
                 </div>
               )}
 
@@ -1776,13 +1898,15 @@ export function ImportCsvModal({
             <button
               type="submit"
               className="ec-btn ec-btn--primary"
-              disabled={importing || !csvText.trim()}
+              disabled={importing || !csvText.trim() || (Boolean(table) && activeMapping.email >= 0 && readyCount === 0)}
             >
               {importing
                 ? "Importing..."
                 : readyCount > 0
-                  ? `Import ${readyCount} Contact${readyCount === 1 ? "" : "s"}`
-                  : "Import Contacts"}
+                  ? `Import ${readyCount} New Contact${readyCount === 1 ? "" : "s"}`
+                  : duplicateDbRows.length > 0
+                    ? "All Emails Already Exist"
+                    : "Import Contacts"}
             </button>
           </div>
         </form>
