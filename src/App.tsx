@@ -7,6 +7,7 @@ import LoginPage from "./pages/Auth/LoginPage";
 import RegisterPage from "./pages/Auth/RegisterPage";
 import AccountPendingPage from "./pages/Auth/AccountPendingPage";
 import BillingPage from "./pages/Billing/BillingPage";
+import PlanBillingPage from "./pages/PlanBillingPage";
 import DashboardPage from "./pages/DashboardPage";
 import CampaignsPage from "./pages/CampaignsPage";
 import ContactsPage from "./pages/ContactsPage";
@@ -96,6 +97,8 @@ export default function App() {
             <Route path="/history" element={<HistoryPage />} />
             <Route path="/users" element={<RegisteredUsersPage />} />
             <Route path="/activity-logs" element={<ActivityLogsPage />} />
+            <Route path="/plan" element={<PlanBillingPage />} />
+            <Route path="/billing/history" element={<Navigate to="/plan" replace />} />
             <Route path="/settings" element={<SettingsPage />} />
 
             {/* Aliases matching legacy jervix-website admin URLs */}

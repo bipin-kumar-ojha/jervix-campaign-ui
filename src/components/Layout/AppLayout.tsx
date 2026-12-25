@@ -186,12 +186,12 @@ export default function AppLayout() {
             <span>Delivery History</span>
           </NavLink>
           <NavLink
-            to="/billing"
+            to="/plan"
             className={({ isActive }) => `app-nav__link${isActive ? " is-active" : ""}`}
             onClick={closeSidebar}
           >
             <CreditCard size={17} />
-            <span>Billing &amp; Plan</span>
+            <span>Plan &amp; Payments</span>
           </NavLink>
         </nav>
 
@@ -274,9 +274,9 @@ export default function AppLayout() {
                     <Settings size={15} />
                     <span>Settings</span>
                   </Link>
-                  <Link to="/billing" onClick={() => setProfileOpen(false)}>
+                  <Link to="/plan" onClick={() => setProfileOpen(false)}>
                     <CreditCard size={15} />
-                    <span>Billing &amp; Plan</span>
+                    <span>Plan &amp; Payments</span>
                   </Link>
                   <Link to="/campaigns?tab=compose" onClick={() => setProfileOpen(false)}>
                     <Send size={15} />

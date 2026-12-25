@@ -7,9 +7,11 @@ import {
   CheckCircle2,
   CreditCard,
   LogOut,
+  Receipt,
   RefreshCw,
   ShieldCheck,
   Sparkles,
+  XCircle,
 } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import {
@@ -18,7 +20,11 @@ import {
 } from "../../services/authApi";
 import {
   createSubscriptionOrder,
+  formatPaymentAmount,
+  formatPlanName,
+  getPaymentHistory,
   verifySubscriptionPayment,
+  type PaymentHistoryRecord,
 } from "../../services/paymentsApi";
 import { loadRazorpayScript } from "../../utils/loadRazorpay";
 import { USE_MOCK } from "../../services/httpClient";
@@ -61,12 +67,24 @@ export default function BillingPage() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(state?.notice || null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [payments, setPayments] = useState<PaymentHistoryRecord[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
 
   useEffect(() => {
     if (state?.notice) {
       setNotice(state.notice);
     }
   }, [state?.notice]);
+
+  const userId = user?.id;
+  useEffect(() => {
+    if (!isAuthenticated || !userId) return;
+    setHistoryLoading(true);
+    void getPaymentHistory()
+      .then((res) => setPayments(res.payments))
+      .catch(() => setPayments([]))
+      .finally(() => setHistoryLoading(false));
+  }, [isAuthenticated, userId]);
 
   if (!isAuthenticated || !user) {
     return <Navigate to="/login" replace state={{ from: "/billing" }} />;
@@ -447,6 +465,81 @@ export default function BillingPage() {
             </div>
           </aside>
         </div>
+
+        {(historyLoading || payments.length > 0) && (
+          <div className="bill-history-card" aria-label="Previous payments">
+            <div className="bill-history-card__head">
+              <div>
+                <span className="bill-history-kicker">
+                  <Receipt size={13} /> Payment History
+                </span>
+                <h2>Previous Razorpay Transactions</h2>
+              </div>
+              {hasActive && (
+                <Link to="/plan" className="bill-link-btn">
+                  Open full Plan &amp; Payments →
+                </Link>
+              )}
+            </div>
+
+            {historyLoading ? (
+              <p className="bill-history-loading">Loading previous payments...</p>
+            ) : (
+              <div className="bill-history-table-wrap">
+                <table className="bill-history-table">
+                  <thead>
+                    <tr>
+                      <th>Date</th>
+                      <th>Plan</th>
+                      <th>Amount</th>
+                      <th>Status</th>
+                      <th>Order / Payment ID</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {payments.slice(0, 8).map((pay) => {
+                      const s = pay.status.toLowerCase();
+                      const isPaid =
+                        s === "paid" || s === "captured" || s === "success" || s === "completed";
+                      const isFailed =
+                        s === "failed" || s === "error" || s === "cancelled" || s === "expired";
+                      return (
+                        <tr key={pay.id}>
+                          <td>{formatPlanDate(pay.paidAt || pay.createdAt) || "—"}</td>
+                          <td>{formatPlanName(pay.plan)}</td>
+                          <td>
+                            <strong>{formatPaymentAmount(pay.amountPaise, pay.currency)}</strong>
+                          </td>
+                          <td>
+                            <span
+                              className={`bill-pay-pill${
+                                isPaid ? " is-paid" : isFailed ? " is-failed" : " is-pending"
+                              }`}
+                            >
+                              {isPaid ? (
+                                <CheckCircle2 size={12} />
+                              ) : isFailed ? (
+                                <XCircle size={12} />
+                              ) : (
+                                <CalendarClock size={12} />
+                              )}
+                              <span>
+                                {pay.status.charAt(0).toUpperCase() + pay.status.slice(1)}
+                              </span>
+                            </span>
+                          </td>
+                          <td>
+                            <code>{pay.paymentId || pay.orderId}</code>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
       </section>
     </main>
   );
