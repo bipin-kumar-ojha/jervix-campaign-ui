@@ -153,7 +153,8 @@ export function resolveInvoiceMeta(data: GstInvoiceData) {
   const sgstPaise = hasGst ? gstPaise - cgstPaise : 0;
 
   const envGstin =
-    (import.meta.env.VITE_COMPANY_GSTIN as string | undefined)?.trim() || "";
+    (import.meta.env.VITE_COMPANY_GSTIN as string | undefined)?.trim() ||
+    "07GYSPK6617R1Z8";
   const envAddress =
     (import.meta.env.VITE_COMPANY_ADDRESS as string | undefined)?.trim() || "";
   const envSac =
