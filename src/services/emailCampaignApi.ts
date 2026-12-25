@@ -764,12 +764,13 @@ export function applyPreviewMergeTags(
     typeof window !== "undefined" && window.location?.origin
       ? window.location.origin
       : "https://mail.jervix.com";
+  const unsubscribeOrigin = "https://mail.jervix.com";
   const previewEmail = encodeURIComponent(sample.email || "rohan@finscalelabs.in");
 
   let rendered = raw
     .replace(/\{\{\s*name\s*\}\}/gi, sample.name || "Rohan Verma")
     .replace(/\{\{\s*business_name\s*\}\}/gi, sample.businessName || "FinScale Labs")
-    .replace(/\{\{\s*unsubscribe_url\s*\}\}/gi, `${origin}/unsubscribe?email=${previewEmail}`);
+    .replace(/\{\{\s*unsubscribe_url\s*\}\}/gi, `${unsubscribeOrigin}/unsubscribe?email=${previewEmail}`);
 
   // Resolve bundled assets to the current app origin inside iframe srcDoc previews
   // while keeping production https:// URLs untouched for real email delivery.
