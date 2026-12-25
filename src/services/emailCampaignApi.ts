@@ -544,6 +544,30 @@ function writeLocal<T>(key: string, value: T) {
 }
 
 const LOCAL_PREVIEW_ASSETS: Record<string, string> = {
+  "https://mail.jervix.com/assets/ayur-hero-botanical.png":
+    "/assets/ayur-hero-botanical.png",
+  "https://mail.jervix.com/assets/ayur-prod-kumkumadi.png":
+    "/assets/ayur-prod-kumkumadi.png",
+  "https://mail.jervix.com/assets/ayur-prod-ashwagandha.png":
+    "/assets/ayur-prod-ashwagandha.png",
+  "https://mail.jervix.com/assets/ayur-prod-bhringraj.png":
+    "/assets/ayur-prod-bhringraj.png",
+  "https://mail.jervix.com/assets/ayur-prod-rose-mist.png":
+    "/assets/ayur-prod-rose-mist.png",
+  "https://mail.jervix.com/assets/ayur-banner-ritual.png":
+    "/assets/ayur-banner-ritual.png",
+  "https://mail.jervix.com/assets/ayur-heading-lotus.png":
+    "/assets/ayur-heading-lotus.png",
+  "https://mail.jervix.com/assets/ayur-divider.png":
+    "/assets/ayur-divider.png",
+  "https://mail.jervix.com/assets/ayur-icon-leaf.png":
+    "/assets/ayur-icon-leaf.png",
+  "https://mail.jervix.com/assets/ayur-icon-mortar.png":
+    "/assets/ayur-icon-mortar.png",
+  "https://mail.jervix.com/assets/ayur-icon-lotus.png":
+    "/assets/ayur-icon-lotus.png",
+  "https://mail.jervix.com/assets/ayur-icon-drop.png":
+    "/assets/ayur-icon-drop.png",
   "https://mail.jervix.com/assets/fashion-hero-modern.jpg":
     "/assets/fashion-hero-modern.jpg",
   "https://mail.jervix.com/assets/fashion-prod-dress.jpg":
