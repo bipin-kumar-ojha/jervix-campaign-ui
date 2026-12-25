@@ -114,6 +114,28 @@ function formatMethodDetails(row: AdminPaymentRow): { primary: string; detail?: 
   };
 }
 
+function buildInvoiceFromRow(row: AdminPaymentRow): GstInvoiceData {
+  return {
+    orderId: row.orderId,
+    paymentId: row.paymentId,
+    plan: row.plan,
+    status: row.status,
+    method: row.method,
+    paidAt: row.paidAt,
+    createdAt: row.createdAt,
+    planStartedAt: row.planStartedAt,
+    planValidTill: row.planValidTill,
+    amountPaise: row.amount,
+    baseAmountPaise: row.baseAmount,
+    gstRatePercent: row.gstRatePercent,
+    gstAmountPaise: row.gstAmount,
+    currency: row.currency,
+    customerName: row.user?.name || "Customer",
+    customerCompany: row.user?.companyName,
+    customerEmail: row.user?.email || row.userId || "—",
+  };
+}
+
 function TimelineDrawer({
   row,
   events,
@@ -290,7 +312,6 @@ export default function AdminPaymentsPage() {
   const [reconcilingOrderId, setReconcilingOrderId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  // Timeline Drawer state
   const [activeRow, setActiveRow] = useState<AdminPaymentRow | null>(null);
   const [activeInvoice, setActiveInvoice] = useState<GstInvoiceData | null>(null);
   const [timelineEvents, setTimelineEvents] = useState<PaymentAuditEvent[]>([]);
@@ -359,9 +380,7 @@ export default function AdminPaymentsPage() {
     setNotice(null);
     try {
       const res = await reconcileAdminPayment(row.orderId);
-      setNotice(
-        `Order ${row.orderId}: outcome "${res.outcome}" — ${res.message}`
-      );
+      setNotice(`Order ${row.orderId}: outcome "${res.outcome}" — ${res.message}`);
       await loadLedger();
       if (activeRow?.orderId === row.orderId) {
         const list = await getAdminPaymentEvents(row.orderId);
@@ -392,6 +411,19 @@ export default function AdminPaymentsPage() {
     setPage(1);
   };
 
+  const selectQuickFilter = (nextStatus: AdminPaymentStatusFilter, onlyFlagged = false) => {
+    setStatusFilter(nextStatus);
+    setFlaggedOnly(onlyFlagged);
+    setPage(1);
+  };
+
+  const hasActiveFilters =
+    statusFilter !== "all" ||
+    flaggedOnly ||
+    Boolean(debouncedSearch) ||
+    Boolean(startDate) ||
+    Boolean(endDate);
+
   if (!isSuperAdmin) {
     return (
       <main className="ap-page">
@@ -411,17 +443,16 @@ export default function AdminPaymentsPage() {
 
   return (
     <main className="ap-page">
+      {/* Clean Aligned Header */}
       <header className="ap-header">
-        <div>
+        <div className="ap-header__copy">
           <span className="ap-kicker">
             <ShieldCheck size={13} /> Super Admin Forensics
           </span>
-          <h1>
-            Payment Ledger <span>&amp; Security</span>
-          </h1>
+          <h1>Payment Ledger &amp; Security</h1>
           <p>
-            Full Razorpay transaction audit trail, GST breakdown, security flags, and
-            live order reconciliation.
+            Monitor Razorpay transactions, GST collection, security alerts, and live
+            reconciliation.
           </p>
         </div>
 
@@ -469,177 +500,160 @@ export default function AdminPaymentsPage() {
         </div>
       )}
 
-      {/* Revenue Summary Strip */}
+      {/* Balanced 4-Column Revenue Strip */}
       <section className="ap-rev-grid" aria-label="Revenue breakdown">
         <article className="ap-rev-card ap-rev-card--primary">
           <span className="ap-rev-card__icon">
             <IndianRupee size={18} />
           </span>
-          <div>
+          <div className="ap-rev-card__copy">
             <span>Total Revenue</span>
             <strong>{formatINR(summary.revenueINR)}</strong>
+            <small>{summary.paid} paid orders</small>
           </div>
         </article>
+
         <article className="ap-rev-card">
-          <div>
+          <div className="ap-rev-card__copy">
             <span>Base Revenue</span>
             <strong>{formatINR(summary.baseRevenueINR)}</strong>
+            <small>Excl. GST</small>
           </div>
         </article>
+
         <article className="ap-rev-card">
-          <div>
-            <span>GST Collected (18%)</span>
+          <div className="ap-rev-card__copy">
+            <span>GST Collected</span>
             <strong>{formatINR(summary.gstCollectedINR)}</strong>
+            <small>18% tax rate</small>
           </div>
         </article>
+
         <article className="ap-rev-card">
-          <div>
+          <div className="ap-rev-card__copy">
             <span>Refunded</span>
             <strong className="is-danger">{formatINR(summary.refundedINR)}</strong>
+            <small>{summary.refunded} refunded orders</small>
           </div>
         </article>
       </section>
 
-      {/* Clickable Order Status KPI Strip */}
-      <section className="ap-kpi-grid" aria-label="Order status metrics">
-        <button
-          type="button"
-          className={`ap-kpi${statusFilter === "all" && !flaggedOnly ? " is-active" : ""}`}
-          onClick={() => {
-            setStatusFilter("all");
-            setFlaggedOnly(false);
-            setPage(1);
-          }}
-        >
-          <span>Total Orders</span>
-          <strong>{summary.totalOrders}</strong>
-        </button>
-        <button
-          type="button"
-          className={`ap-kpi is-ok${statusFilter === "paid" ? " is-active" : ""}`}
-          onClick={() => {
-            setStatusFilter("paid");
-            setPage(1);
-          }}
-        >
-          <span>Paid</span>
-          <strong>{summary.paid}</strong>
-        </button>
-        <button
-          type="button"
-          className={`ap-kpi is-warn${statusFilter === "authorized" ? " is-active" : ""}`}
-          onClick={() => {
-            setStatusFilter("authorized");
-            setPage(1);
-          }}
-        >
-          <span>Authorized / Held</span>
-          <strong>{summary.authorized}</strong>
-        </button>
-        <button
-          type="button"
-          className={`ap-kpi is-danger${statusFilter === "failed" ? " is-active" : ""}`}
-          onClick={() => {
-            setStatusFilter("failed");
-            setPage(1);
-          }}
-        >
-          <span>Failed</span>
-          <strong>{summary.failed}</strong>
-        </button>
-        <button
-          type="button"
-          className={`ap-kpi is-violet${statusFilter === "refunded" ? " is-active" : ""}`}
-          onClick={() => {
-            setStatusFilter("refunded");
-            setPage(1);
-          }}
-        >
-          <span>Refunded</span>
-          <strong>{summary.refunded}</strong>
-        </button>
-        <button
-          type="button"
-          className={`ap-kpi is-danger${statusFilter === "disputed" ? " is-active" : ""}`}
-          onClick={() => {
-            setStatusFilter("disputed");
-            setPage(1);
-          }}
-        >
-          <span>Disputed</span>
-          <strong>{summary.disputed}</strong>
-        </button>
-        <button
-          type="button"
-          className={`ap-kpi is-flag${flaggedOnly ? " is-active" : ""}`}
-          onClick={() => {
-            setFlaggedOnly((v) => !v);
-            setPage(1);
-          }}
-        >
-          <span>Flagged Alerts</span>
-          <strong>{summary.flagged}</strong>
-        </button>
-      </section>
+      {/* Main Structured Ledger Card */}
+      <section className="ap-panel" aria-label="Transactions ledger">
+        {/* Clean Status Tabs Bar */}
+        <div className="ap-tabs" role="tablist" aria-label="Quick status filters">
+          <button
+            type="button"
+            className={`ap-tab${statusFilter === "all" && !flaggedOnly ? " is-active" : ""}`}
+            onClick={() => selectQuickFilter("all", false)}
+          >
+            All <span>{summary.totalOrders}</span>
+          </button>
+          <button
+            type="button"
+            className={`ap-tab${statusFilter === "paid" && !flaggedOnly ? " is-active" : ""}`}
+            onClick={() => selectQuickFilter("paid", false)}
+          >
+            Paid <span>{summary.paid}</span>
+          </button>
+          <button
+            type="button"
+            className={`ap-tab${statusFilter === "authorized" && !flaggedOnly ? " is-active" : ""}`}
+            onClick={() => selectQuickFilter("authorized", false)}
+          >
+            Authorized <span>{summary.authorized}</span>
+          </button>
+          <button
+            type="button"
+            className={`ap-tab${statusFilter === "failed" && !flaggedOnly ? " is-active" : ""}`}
+            onClick={() => selectQuickFilter("failed", false)}
+          >
+            Failed <span>{summary.failed}</span>
+          </button>
+          <button
+            type="button"
+            className={`ap-tab${statusFilter === "refunded" && !flaggedOnly ? " is-active" : ""}`}
+            onClick={() => selectQuickFilter("refunded", false)}
+          >
+            Refunded <span>{summary.refunded}</span>
+          </button>
+          <button
+            type="button"
+            className={`ap-tab${statusFilter === "disputed" && !flaggedOnly ? " is-active" : ""}`}
+            onClick={() => selectQuickFilter("disputed", false)}
+          >
+            Disputed <span>{summary.disputed}</span>
+          </button>
+          <button
+            type="button"
+            className={`ap-tab ap-tab--flag${flaggedOnly ? " is-active" : ""}`}
+            onClick={() => selectQuickFilter("all", true)}
+          >
+            Flagged <span>{summary.flagged}</span>
+          </button>
+        </div>
 
-      {/* Filter Toolbar + Ledger Table */}
-      <section className="ap-panel">
+        {/* Clean Aligned Filter Toolbar */}
         <div className="ap-toolbar">
           <label className="ap-search">
             <Search size={14} />
             <input
               type="search"
-              placeholder="Search order ID, payment ID, email, user..."
+              placeholder="Search order ID, payment ID, customer, email..."
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
             />
           </label>
 
-          <select
-            className="ap-select"
-            value={statusFilter}
-            onChange={(e) => {
-              setStatusFilter(e.target.value as AdminPaymentStatusFilter);
-              setPage(1);
-            }}
-            aria-label="Filter by payment status"
-          >
-            {STATUS_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
+          <div className="ap-toolbar__right">
+            <select
+              className="ap-select"
+              value={statusFilter}
+              onChange={(e) => {
+                setStatusFilter(e.target.value as AdminPaymentStatusFilter);
+                setPage(1);
+              }}
+              aria-label="Filter by payment status"
+            >
+              {STATUS_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
 
-          <input
-            type="date"
-            className="ap-date-input"
-            value={startDate}
-            onChange={(e) => {
-              setStartDate(e.target.value);
-              setPage(1);
-            }}
-            aria-label="Start date"
-          />
-          <input
-            type="date"
-            className="ap-date-input"
-            value={endDate}
-            onChange={(e) => {
-              setEndDate(e.target.value);
-              setPage(1);
-            }}
-            aria-label="End date"
-          />
+            <input
+              type="date"
+              className="ap-date-input"
+              value={startDate}
+              onChange={(e) => {
+                setStartDate(e.target.value);
+                setPage(1);
+              }}
+              aria-label="Start date"
+            />
+            <input
+              type="date"
+              className="ap-date-input"
+              value={endDate}
+              onChange={(e) => {
+                setEndDate(e.target.value);
+                setPage(1);
+              }}
+              aria-label="End date"
+            />
 
-          <button
-            type="button"
-            className="ap-btn ap-btn--ghost ap-btn--sm"
-            onClick={handleResetFilters}
-          >
-            <RotateCcw size={13} />
-            <span>Reset</span>
-          </button>
+            {hasActiveFilters && (
+              <button
+                type="button"
+                className="ap-btn ap-btn--ghost ap-btn--sm"
+                onClick={handleResetFilters}
+              >
+                <RotateCcw size={13} />
+                <span>Reset</span>
+              </button>
+            )}
+          </div>
         </div>
 
         {loading ? (
@@ -651,223 +665,324 @@ export default function AdminPaymentsPage() {
           <div className="ap-state">
             <ShieldCheck size={20} />
             <strong>No matching payment orders</strong>
-            <p>Adjust filters or date range to inspect other orders.</p>
+            <p>Try clearing your filters or selecting a wider date range.</p>
           </div>
         ) : (
-          <div className="ap-table-wrap">
-            <table className="ap-table">
-              <thead>
-                <tr>
-                  <th>Date</th>
-                  <th>Customer</th>
-                  <th>Order &amp; Payment IDs</th>
-                  <th>Amount Breakdown</th>
-                  <th>Method Details</th>
-                  <th>Fee / Tax</th>
-                  <th>Status &amp; Flags</th>
-                  <th>Validity</th>
-                  <th style={{ textAlign: "right" }}>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {payments.map((row) => {
-                  const tone = getStatusTone(row.status);
-                  const methodInfo = formatMethodDetails(row);
-                  const isBusy = reconcilingOrderId === row.orderId;
-                  return (
-                    <tr
-                      key={row.id}
-                      className={row.isFlagged ? "is-flagged-row" : undefined}
-                    >
-                      <td className="ap-nowrap">
-                        <span>{formatDateTime(row.paidAt || row.createdAt)}</span>
-                      </td>
+          <>
+            {/* Spacious 6-Column Desktop Table */}
+            <div className="ap-table-wrap">
+              <table className="ap-table">
+                <thead>
+                  <tr>
+                    <th>Customer &amp; Date</th>
+                    <th>Order &amp; Reference</th>
+                    <th>Method &amp; Validity</th>
+                    <th>Status &amp; Flags</th>
+                    <th className="ap-right">Amount &amp; Fees</th>
+                    <th className="ap-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {payments.map((row) => {
+                    const tone = getStatusTone(row.status);
+                    const methodInfo = formatMethodDetails(row);
+                    const isBusy = reconcilingOrderId === row.orderId;
+                    return (
+                      <tr
+                        key={row.id}
+                        className={row.isFlagged ? "is-flagged-row" : undefined}
+                      >
+                        <td>
+                          <div className="ap-cust">
+                            <strong>{row.user?.name || "—"}</strong>
+                            <small>{row.user?.email || row.userId || "—"}</small>
+                            {row.user?.companyName && (
+                              <small className="ap-cust__org">{row.user.companyName}</small>
+                            )}
+                            <small className="ap-cust__date">
+                              {formatDateTime(row.paidAt || row.createdAt)}
+                            </small>
+                          </div>
+                        </td>
 
-                      <td>
-                        <div className="ap-cust">
-                          <strong>{row.user?.name || "—"}</strong>
-                          <small>{row.user?.email || row.userId || "—"}</small>
-                          {row.user?.companyName && (
-                            <small className="ap-cust__org">{row.user.companyName}</small>
-                          )}
-                        </div>
-                      </td>
-
-                      <td>
-                        <div className="ap-ids">
-                          <span className="ap-id-line">
-                            <code title={row.orderId}>{row.orderId}</code>
-                            <button
-                              type="button"
-                              onClick={() => handleCopy(row.orderId)}
-                              aria-label="Copy Order ID"
-                            >
-                              {copiedId === row.orderId ? (
-                                <Check size={11} />
-                              ) : (
-                                <Copy size={11} />
-                              )}
-                            </button>
-                          </span>
-                          {row.paymentId && (
-                            <span className="ap-id-line ap-id-line--sub">
-                              <code title={row.paymentId}>{row.paymentId}</code>
+                        <td>
+                          <div className="ap-ids">
+                            <span className="ap-id-line">
+                              <code title={row.orderId}>{row.orderId}</code>
                               <button
                                 type="button"
-                                onClick={() => handleCopy(row.paymentId!)}
-                                aria-label="Copy Payment ID"
+                                onClick={() => handleCopy(row.orderId)}
+                                aria-label="Copy Order ID"
+                                title="Copy Order ID"
                               >
-                                {copiedId === row.paymentId ? (
+                                {copiedId === row.orderId ? (
                                   <Check size={11} />
                                 ) : (
                                   <Copy size={11} />
                                 )}
                               </button>
                             </span>
-                          )}
-                          {row.receipt && (
-                            <small className="ap-receipt">rcpt: {row.receipt}</small>
-                          )}
-                        </div>
-                      </td>
-
-                      <td className="ap-nowrap">
-                        <strong>{formatPaymentAmount(row.amount, row.currency)}</strong>
-                        {row.gstAmount > 0 && (
-                          <small className="ap-sub">
-                            {formatPaymentAmount(row.baseAmount, row.currency)} +{" "}
-                            {formatPaymentAmount(row.gstAmount, row.currency)} GST
-                          </small>
-                        )}
-                      </td>
-
-                      <td>
-                        <strong className="ap-method">{methodInfo.primary}</strong>
-                        {methodInfo.detail && (
-                          <small className="ap-sub">{methodInfo.detail}</small>
-                        )}
-                      </td>
-
-                      <td className="ap-nowrap">
-                        {row.fee !== undefined || row.tax !== undefined ? (
-                          <div className="ap-fee">
-                            <span>Fee: {formatPaymentAmount(row.fee || 0, row.currency)}</span>
-                            <small>
-                              Tax: {formatPaymentAmount(row.tax || 0, row.currency)}
-                            </small>
-                          </div>
-                        ) : (
-                          <span className="ap-muted">—</span>
-                        )}
-                      </td>
-
-                      <td>
-                        <div className="ap-status-cell">
-                          <span className={`ap-status is-${tone}`}>
-                            {tone === "ok" ? (
-                              <CheckCircle2 size={11} />
-                            ) : tone === "danger" ? (
-                              <XCircle size={11} />
-                            ) : (
-                              <Clock size={11} />
+                            {row.paymentId && (
+                              <span className="ap-id-line ap-id-line--sub">
+                                <code title={row.paymentId}>{row.paymentId}</code>
+                                <button
+                                  type="button"
+                                  onClick={() => handleCopy(row.paymentId!)}
+                                  aria-label="Copy Payment ID"
+                                  title="Copy Payment ID"
+                                >
+                                  {copiedId === row.paymentId ? (
+                                    <Check size={11} />
+                                  ) : (
+                                    <Copy size={11} />
+                                  )}
+                                </button>
+                              </span>
                             )}
-                            <span>{row.status}</span>
-                          </span>
-                          {row.disputed && (
-                            <span className="ap-flag-pill is-dispute">Disputed</span>
-                          )}
-                          {row.isFlagged && (
-                            <div className="ap-flag-row">
-                              {row.securityFlags.length > 0 ? (
-                                row.securityFlags.map((flag) => (
-                                  <span key={flag} className="ap-flag-pill">
-                                    <ShieldAlert size={10} /> {flag}
-                                  </span>
-                                ))
+                            {row.receipt && (
+                              <small className="ap-receipt">rcpt: {row.receipt}</small>
+                            )}
+                          </div>
+                        </td>
+
+                        <td>
+                          <div className="ap-meta-col">
+                            <strong className="ap-method">{methodInfo.primary}</strong>
+                            {methodInfo.detail && (
+                              <small className="ap-sub">{methodInfo.detail}</small>
+                            )}
+                            {(row.planStartedAt || row.planValidTill) && (
+                              <small className="ap-validity">
+                                {row.planStartedAt ? formatShortDate(row.planStartedAt) : "—"} →{" "}
+                                {row.planValidTill ? formatShortDate(row.planValidTill) : "—"}
+                              </small>
+                            )}
+                          </div>
+                        </td>
+
+                        <td>
+                          <div className="ap-status-cell">
+                            <span className={`ap-status is-${tone}`}>
+                              {tone === "ok" ? (
+                                <CheckCircle2 size={11} />
+                              ) : tone === "danger" ? (
+                                <XCircle size={11} />
                               ) : (
-                                <span className="ap-flag-pill">
-                                  <ShieldAlert size={10} /> Flagged
-                                </span>
+                                <Clock size={11} />
                               )}
-                            </div>
-                          )}
-                          {row.failureReason && (
-                            <small className="ap-fail-note">{row.failureReason}</small>
-                          )}
-                        </div>
-                      </td>
+                              <span>{row.status}</span>
+                            </span>
+                            {row.disputed && (
+                              <span className="ap-flag-pill is-dispute">Disputed</span>
+                            )}
+                            {row.isFlagged && (
+                              <div className="ap-flag-row">
+                                {row.securityFlags.length > 0 ? (
+                                  row.securityFlags.map((flag) => (
+                                    <span key={flag} className="ap-flag-pill">
+                                      <ShieldAlert size={10} /> {flag}
+                                    </span>
+                                  ))
+                                ) : (
+                                  <span className="ap-flag-pill">
+                                    <ShieldAlert size={10} /> Flagged
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                            {row.failureReason && (
+                              <small className="ap-fail-note">{row.failureReason}</small>
+                            )}
+                          </div>
+                        </td>
 
-                      <td className="ap-nowrap">
-                        {row.planStartedAt || row.planValidTill ? (
-                          <small className="ap-validity">
-                            {row.planStartedAt ? formatShortDate(row.planStartedAt) : "—"} →{" "}
-                            {row.planValidTill ? formatShortDate(row.planValidTill) : "—"}
-                          </small>
-                        ) : (
-                          <span className="ap-muted">—</span>
-                        )}
-                      </td>
+                        <td className="ap-right ap-nowrap">
+                          <strong className="ap-amt">
+                            {formatPaymentAmount(row.amount, row.currency)}
+                          </strong>
+                          {row.gstAmount > 0 && (
+                            <small className="ap-sub">
+                              {formatPaymentAmount(row.baseAmount, row.currency)} +{" "}
+                              {formatPaymentAmount(row.gstAmount, row.currency)} GST
+                            </small>
+                          )}
+                          {(row.fee !== undefined || row.tax !== undefined) && (
+                            <small className="ap-fee-line">
+                              Fee {formatPaymentAmount(row.fee || 0, row.currency)} · Tax{" "}
+                              {formatPaymentAmount(row.tax || 0, row.currency)}
+                            </small>
+                          )}
+                        </td>
 
-                      <td style={{ textAlign: "right" }}>
-                        <div className="ap-row-actions">
-                          {isInvoiceEligibleStatus(row.status) && (
+                        <td className="ap-right">
+                          <div className="ap-row-actions">
                             <button
                               type="button"
                               className="ap-btn ap-btn--ghost ap-btn--xs"
-                              onClick={() =>
-                                setActiveInvoice({
-                                  orderId: row.orderId,
-                                  paymentId: row.paymentId,
-                                  plan: row.plan,
-                                  status: row.status,
-                                  method: row.method,
-                                  paidAt: row.paidAt,
-                                  createdAt: row.createdAt,
-                                  planStartedAt: row.planStartedAt,
-                                  planValidTill: row.planValidTill,
-                                  amountPaise: row.amount,
-                                  baseAmountPaise: row.baseAmount,
-                                  gstRatePercent: row.gstRatePercent,
-                                  gstAmountPaise: row.gstAmount,
-                                  currency: row.currency,
-                                  customerName: row.user?.name || "Customer",
-                                  customerCompany: row.user?.companyName,
-                                  customerEmail: row.user?.email || row.userId || "—",
-                                })
-                              }
+                              onClick={() => void openTimeline(row)}
                             >
-                              <FileText size={12} />
-                              <span>Invoice</span>
+                              <History size={12} />
+                              <span>Timeline</span>
                             </button>
-                          )}
+                            <button
+                              type="button"
+                              className="ap-btn ap-btn--teal ap-btn--xs"
+                              onClick={() => void handleReconcile(row)}
+                              disabled={isBusy}
+                            >
+                              <RefreshCw
+                                size={12}
+                                className={isBusy ? "ap-spin" : undefined}
+                              />
+                              <span>{isBusy ? "Sync..." : "Reconcile"}</span>
+                            </button>
+                            {isInvoiceEligibleStatus(row.status) && (
+                              <button
+                                type="button"
+                                className="ap-btn ap-btn--ghost ap-btn--xs"
+                                onClick={() => setActiveInvoice(buildInvoiceFromRow(row))}
+                                title="View GST Invoice"
+                              >
+                                <FileText size={12} />
+                                <span>Invoice</span>
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Clean Responsive Tablet & Mobile Cards */}
+            <div className="ap-mobile-list">
+              {payments.map((row) => {
+                const tone = getStatusTone(row.status);
+                const methodInfo = formatMethodDetails(row);
+                const isBusy = reconcilingOrderId === row.orderId;
+                return (
+                  <article
+                    key={row.id}
+                    className={`ap-mcard${row.isFlagged ? " is-flagged-row" : ""}`}
+                  >
+                    <div className="ap-mcard__top">
+                      <div className="ap-cust">
+                        <strong>{row.user?.name || "—"}</strong>
+                        <small>{row.user?.email || row.userId || "—"}</small>
+                        <small className="ap-cust__date">
+                          {formatDateTime(row.paidAt || row.createdAt)}
+                        </small>
+                      </div>
+                      <div className="ap-mcard__amt">
+                        <strong className="ap-amt">
+                          {formatPaymentAmount(row.amount, row.currency)}
+                        </strong>
+                        <span className={`ap-status is-${tone}`}>
+                          <span>{row.status}</span>
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="ap-mcard__grid">
+                      <div>
+                        <span>Order ID</span>
+                        <span className="ap-id-line">
+                          <code>{row.orderId}</code>
                           <button
                             type="button"
-                            className="ap-btn ap-btn--ghost ap-btn--xs"
-                            onClick={() => void openTimeline(row)}
+                            onClick={() => handleCopy(row.orderId)}
+                            aria-label="Copy Order ID"
                           >
-                            <History size={12} />
-                            <span>Timeline</span>
+                            {copiedId === row.orderId ? (
+                              <Check size={11} />
+                            ) : (
+                              <Copy size={11} />
+                            )}
                           </button>
-                          <button
-                            type="button"
-                            className="ap-btn ap-btn--teal ap-btn--xs"
-                            onClick={() => void handleReconcile(row)}
-                            disabled={isBusy}
-                          >
-                            <RefreshCw
-                              size={12}
-                              className={isBusy ? "ap-spin" : undefined}
-                            />
-                            <span>{isBusy ? "Syncing..." : "Reconcile"}</span>
-                          </button>
+                        </span>
+                      </div>
+                      <div>
+                        <span>Method</span>
+                        <strong>
+                          {methodInfo.primary}
+                          {methodInfo.detail ? ` · ${methodInfo.detail}` : ""}
+                        </strong>
+                      </div>
+                      {row.gstAmount > 0 && (
+                        <div>
+                          <span>Tax Breakdown</span>
+                          <strong>
+                            {formatPaymentAmount(row.baseAmount, row.currency)} +{" "}
+                            {formatPaymentAmount(row.gstAmount, row.currency)} GST
+                          </strong>
                         </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                      )}
+                      {(row.planStartedAt || row.planValidTill) && (
+                        <div>
+                          <span>Validity</span>
+                          <strong>
+                            {row.planStartedAt ? formatShortDate(row.planStartedAt) : "—"} →{" "}
+                            {row.planValidTill ? formatShortDate(row.planValidTill) : "—"}
+                          </strong>
+                        </div>
+                      )}
+                    </div>
+
+                    {(row.isFlagged || row.disputed || row.failureReason) && (
+                      <div className="ap-mcard__flags">
+                        {row.disputed && (
+                          <span className="ap-flag-pill is-dispute">Disputed</span>
+                        )}
+                        {row.securityFlags.map((flag) => (
+                          <span key={flag} className="ap-flag-pill">
+                            <ShieldAlert size={10} /> {flag}
+                          </span>
+                        ))}
+                        {row.failureReason && (
+                          <small className="ap-fail-note">{row.failureReason}</small>
+                        )}
+                      </div>
+                    )}
+
+                    <div className="ap-mcard__actions">
+                      <button
+                        type="button"
+                        className="ap-btn ap-btn--ghost ap-btn--xs"
+                        onClick={() => void openTimeline(row)}
+                      >
+                        <History size={12} />
+                        <span>Timeline</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="ap-btn ap-btn--teal ap-btn--xs"
+                        onClick={() => void handleReconcile(row)}
+                        disabled={isBusy}
+                      >
+                        <RefreshCw
+                          size={12}
+                          className={isBusy ? "ap-spin" : undefined}
+                        />
+                        <span>{isBusy ? "Sync..." : "Reconcile"}</span>
+                      </button>
+                      {isInvoiceEligibleStatus(row.status) && (
+                        <button
+                          type="button"
+                          className="ap-btn ap-btn--ghost ap-btn--xs"
+                          onClick={() => setActiveInvoice(buildInvoiceFromRow(row))}
+                        >
+                          <FileText size={12} />
+                          <span>Invoice</span>
+                        </button>
+                      )}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          </>
         )}
 
         {/* Pagination */}
