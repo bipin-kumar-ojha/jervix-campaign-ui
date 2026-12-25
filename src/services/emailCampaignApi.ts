@@ -38,6 +38,9 @@ export interface CampaignLeadRecipient {
   createdAt?: string;
   unsubscribed?: boolean;
   unsubscribedAt?: string;
+  unsubscribeReason?: string;
+  unsubscribeSource?: string;
+  unsubscribeCampaignId?: string;
   bounced?: boolean;
   bouncedAt?: string;
   bounceReason?: string;
@@ -187,6 +190,195 @@ export interface CampaignRecipientLog {
   openedAt?: string;
   clickedAt?: string;
   bouncedAt?: string;
+  unsubscribeReason?: string;
+}
+
+export interface UnsubscribedUserEntry {
+  email: string;
+  name: string;
+  businessName: string;
+  groups: string[];
+  reason: string;
+  hasExplicitReason: boolean;
+  detailNote?: string;
+  sourceLabel: string;
+  campaignId?: string;
+  campaignTitle?: string;
+  unsubscribedAt?: string;
+}
+
+const GENERIC_UNSUB_DETAILS = new Set([
+  "unsubscribed",
+  "unsubscribed by user",
+  "opted out",
+  "accepted by brevo (awaiting delivery status)",
+]);
+
+function isMeaningfulUnsubDetail(detail?: string): boolean {
+  if (!detail) return false;
+  const cleaned = detail.trim().toLowerCase();
+  if (!cleaned) return false;
+  return !GENERIC_UNSUB_DETAILS.has(cleaned);
+}
+
+export function buildUnsubscribedEntries(
+  leads: CampaignLeadRecipient[],
+  history: CampaignHistoryRecord[]
+): UnsubscribedUserEntry[] {
+  const byEmail = new Map<string, UnsubscribedUserEntry>();
+  const campaignById = new Map<string, CampaignHistoryRecord>();
+  for (const rec of history) {
+    campaignById.set(rec.id, rec);
+  }
+
+  // First index unsubscribe events from campaign delivery history
+  const historyEventByEmail = new Map<
+    string,
+    {
+      name: string;
+      businessName: string;
+      detail: string;
+      reason?: string;
+      brevoEvent?: string;
+      campaignId: string;
+      campaignTitle: string;
+      eventAt?: string;
+    }
+  >();
+
+  for (const cmp of history) {
+    for (const r of cmp.recipients || []) {
+      const emailKey = r.email.trim().toLowerCase();
+      if (!emailKey) continue;
+      const isUnsubEvent =
+        r.status === "Unsubscribed" ||
+        (r.brevoEvent || "").toLowerCase().includes("unsub");
+      if (!isUnsubEvent) continue;
+
+      const eventAt = r.lastEventAt || cmp.date;
+      const existing = historyEventByEmail.get(emailKey);
+      if (!existing || (eventAt && (!existing.eventAt || eventAt > existing.eventAt))) {
+        historyEventByEmail.set(emailKey, {
+          name: r.name,
+          businessName: r.businessName,
+          detail: r.detail,
+          reason: r.unsubscribeReason,
+          brevoEvent: r.brevoEvent,
+          campaignId: cmp.id,
+          campaignTitle: cmp.campaignTitle,
+          eventAt,
+        });
+      }
+    }
+  }
+
+  // Merge all unsubscribed leads
+  for (const lead of leads) {
+    if (!lead.unsubscribed) continue;
+    const emailKey = lead.email.trim().toLowerCase();
+    const evt = historyEventByEmail.get(emailKey);
+    const linkedCampaign =
+      (lead.unsubscribeCampaignId && campaignById.get(lead.unsubscribeCampaignId)) ||
+      (evt ? campaignById.get(evt.campaignId) : undefined);
+
+    const leadReason = lead.unsubscribeReason?.trim();
+    const evtReason = evt?.reason?.trim();
+    const evtDetail = evt?.detail?.trim();
+
+    let reason = "No reason provided";
+    let hasExplicitReason = false;
+    let detailNote: string | undefined;
+
+    if (leadReason) {
+      reason = leadReason;
+      hasExplicitReason = true;
+      if (evtDetail && isMeaningfulUnsubDetail(evtDetail) && evtDetail.toLowerCase() !== leadReason.toLowerCase()) {
+        detailNote = evtDetail;
+      }
+    } else if (evtReason) {
+      reason = evtReason;
+      hasExplicitReason = true;
+      if (evtDetail && isMeaningfulUnsubDetail(evtDetail) && evtDetail.toLowerCase() !== evtReason.toLowerCase()) {
+        detailNote = evtDetail;
+      }
+    } else if (evtDetail && isMeaningfulUnsubDetail(evtDetail)) {
+      reason = evtDetail;
+      hasExplicitReason = true;
+    } else if (evt?.brevoEvent) {
+      reason = "Unsubscribed via email client / Brevo";
+      hasExplicitReason = false;
+      detailNote = `Event: ${evt.brevoEvent}`;
+    }
+
+    const sourceLabel = lead.unsubscribeSource
+      ? lead.unsubscribeSource
+      : leadReason || evtReason
+        ? "Unsubscribe Form"
+        : evt?.brevoEvent
+          ? "Brevo Event"
+          : "Unsubscribed";
+
+    byEmail.set(emailKey, {
+      email: emailKey,
+      name: lead.name || evt?.name || emailKey.split("@")[0],
+      businessName:
+        lead.businessName && lead.businessName !== "—"
+          ? lead.businessName
+          : evt?.businessName || "—",
+      groups: lead.groups || [],
+      reason,
+      hasExplicitReason,
+      detailNote,
+      sourceLabel,
+      campaignId: lead.unsubscribeCampaignId || evt?.campaignId,
+      campaignTitle: linkedCampaign?.campaignTitle || evt?.campaignTitle,
+      unsubscribedAt: lead.unsubscribedAt || evt?.eventAt,
+    });
+  }
+
+  // Include recipients flagged unsubscribed in campaign history even if removed from contacts
+  for (const [emailKey, evt] of historyEventByEmail.entries()) {
+    if (byEmail.has(emailKey)) continue;
+    const evtReason = evt.reason?.trim();
+    const evtDetail = evt.detail?.trim();
+    let reason = "No reason provided";
+    let hasExplicitReason = false;
+    let detailNote: string | undefined;
+
+    if (evtReason) {
+      reason = evtReason;
+      hasExplicitReason = true;
+      if (evtDetail && isMeaningfulUnsubDetail(evtDetail) && evtDetail.toLowerCase() !== evtReason.toLowerCase()) {
+        detailNote = evtDetail;
+      }
+    } else if (evtDetail && isMeaningfulUnsubDetail(evtDetail)) {
+      reason = evtDetail;
+      hasExplicitReason = true;
+    } else if (evt.brevoEvent) {
+      reason = "Unsubscribed via email client / Brevo";
+      detailNote = `Event: ${evt.brevoEvent}`;
+    }
+
+    byEmail.set(emailKey, {
+      email: emailKey,
+      name: evt.name || emailKey.split("@")[0],
+      businessName: evt.businessName || "—",
+      groups: [],
+      reason,
+      hasExplicitReason,
+      detailNote,
+      sourceLabel: evtReason ? "Unsubscribe Form" : evt.brevoEvent ? "Brevo Event" : "Campaign Event",
+      campaignId: evt.campaignId,
+      campaignTitle: evt.campaignTitle,
+      unsubscribedAt: evt.eventAt,
+    });
+  }
+
+  return Array.from(byEmail.values()).sort((a, b) => {
+    const ta = a.unsubscribedAt ? new Date(a.unsubscribedAt).getTime() : 0;
+    const tb = b.unsubscribedAt ? new Date(b.unsubscribedAt).getTime() : 0;
+    return tb - ta;
+  });
 }
 
 export interface CampaignHistoryRecord {
@@ -1042,7 +1234,35 @@ function normalizeLead(raw: unknown, idx: number): CampaignLeadRecipient | null 
     category,
     createdAt: pickString(obj, ["createdAt", "updatedAt"], ""),
     unsubscribed: isUnsubscribed,
-    unsubscribedAt: pickString(obj, ["unsubscribedAt"], "") || undefined,
+    unsubscribedAt:
+      pickString(obj, ["unsubscribedAt", "optOutAt", "leftAt"], "") || undefined,
+    unsubscribeReason: isUnsubscribed
+      ? pickString(
+          obj,
+          [
+            "unsubscribeReason",
+            "unsubscribedReason",
+            "leaveReason",
+            "optOutReason",
+            "reason",
+          ],
+          ""
+        ) || undefined
+      : undefined,
+    unsubscribeSource: isUnsubscribed
+      ? pickString(
+          obj,
+          ["unsubscribeSource", "unsubscribedVia", "optOutSource"],
+          ""
+        ) || undefined
+      : undefined,
+    unsubscribeCampaignId: isUnsubscribed
+      ? pickString(
+          obj,
+          ["unsubscribeCampaignId", "unsubscribedCampaignId", "lastCampaignId"],
+          ""
+        ) || undefined
+      : undefined,
     bounced: isBounced || undefined,
     bouncedAt: pickString(obj, ["bouncedAt"], "") || undefined,
     bounceReason: pickString(obj, ["bounceReason", "lastBounceReason"], "") || undefined,
@@ -1124,6 +1344,12 @@ function normalizeRecipientLog(raw: unknown): CampaignRecipientLog | null {
     openedAt: pickString(obj, ["openedAt"], "") || undefined,
     clickedAt: pickString(obj, ["clickedAt"], "") || undefined,
     bouncedAt: pickString(obj, ["bouncedAt"], "") || undefined,
+    unsubscribeReason:
+      pickString(
+        obj,
+        ["unsubscribeReason", "unsubscribedReason", "leaveReason", "reason"],
+        ""
+      ) || undefined,
   };
 }
 
@@ -1222,12 +1448,23 @@ export async function getLeads(): Promise<CampaignLeadRecipient[]> {
     if (!stored) {
       writeLocal(LEADS_STORAGE_KEY, DEFAULT_LEADS);
     }
-    const unsubscribedMap = readLocal<Record<string, string>>(UNSUBSCRIBED_STORAGE_KEY, {});
+    const unsubscribedMap = readLocal<
+      Record<string, string | { at: string; reason?: string; campaignId?: string }>
+    >(UNSUBSCRIBED_STORAGE_KEY, {});
     return base.map((lead) => {
-      const unsubAt = unsubscribedMap[lead.email.toLowerCase()];
-      return unsubAt
-        ? { ...lead, unsubscribed: true, unsubscribedAt: unsubAt }
-        : lead;
+      const entry = unsubscribedMap[lead.email.toLowerCase()];
+      if (!entry) return lead;
+      if (typeof entry === "string") {
+        return { ...lead, unsubscribed: true, unsubscribedAt: entry };
+      }
+      return {
+        ...lead,
+        unsubscribed: true,
+        unsubscribedAt: entry.at,
+        unsubscribeReason: entry.reason || lead.unsubscribeReason,
+        unsubscribeCampaignId: entry.campaignId || lead.unsubscribeCampaignId,
+        unsubscribeSource: entry.reason ? "Unsubscribe Form" : lead.unsubscribeSource,
+      };
     });
   }
 
@@ -1248,9 +1485,15 @@ export async function unsubscribeEmail(
 
   if (USE_MOCK) {
     await waitMock(320);
-    const unsubscribedMap = readLocal<Record<string, string>>(UNSUBSCRIBED_STORAGE_KEY, {});
+    const unsubscribedMap = readLocal<
+      Record<string, string | { at: string; reason?: string; campaignId?: string }>
+    >(UNSUBSCRIBED_STORAGE_KEY, {});
     const timestamp = new Date().toISOString();
-    unsubscribedMap[email] = timestamp;
+    unsubscribedMap[email] = {
+      at: timestamp,
+      reason: payload.reason?.trim() || undefined,
+      campaignId: payload.campaignId || undefined,
+    };
     writeLocal(UNSUBSCRIBED_STORAGE_KEY, unsubscribedMap);
 
     const leads = readLocal<CampaignLeadRecipient[]>(LEADS_STORAGE_KEY, DEFAULT_LEADS);
@@ -1258,7 +1501,14 @@ export async function unsubscribeEmail(
       LEADS_STORAGE_KEY,
       leads.map((lead) =>
         lead.email.toLowerCase() === email
-          ? { ...lead, unsubscribed: true, unsubscribedAt: timestamp }
+          ? {
+              ...lead,
+              unsubscribed: true,
+              unsubscribedAt: timestamp,
+              unsubscribeReason: payload.reason?.trim() || undefined,
+              unsubscribeCampaignId: payload.campaignId || undefined,
+              unsubscribeSource: payload.reason?.trim() ? "Unsubscribe Form" : "Unsubscribed",
+            }
           : lead
       )
     );

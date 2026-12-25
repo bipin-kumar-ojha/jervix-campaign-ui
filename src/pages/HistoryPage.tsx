@@ -27,14 +27,20 @@ import {
   UserX,
 } from "lucide-react";
 import {
+  buildUnsubscribedEntries,
   getCampaignHistory,
   getCampaignHistoryById,
+  getLeads,
   syncAllCampaignStatuses,
   syncCampaignStatus,
   type CampaignHistoryRecord,
+  type CampaignLeadRecipient,
   type CampaignStatus,
 } from "../services/emailCampaignApi";
-import { HistoryDetailModal } from "../components/Campaigns/CampaignModals";
+import {
+  HistoryDetailModal,
+  UnsubscribedUsersModal,
+} from "../components/Campaigns/CampaignModals";
 import { formatShortDate } from "../utils/csvParser";
 import "./HistoryPage.scss";
 
@@ -576,6 +582,7 @@ function HistorySkeleton() {
 
 export default function HistoryPage() {
   const [history, setHistory] = useState<CampaignHistoryRecord[]>([]);
+  const [leads, setLeads] = useState<CampaignLeadRecipient[]>([]);
   const [loading, setLoading] = useState(true);
   const [syncingAll, setSyncingAll] = useState(false);
   const [syncingId, setSyncingId] = useState<string | null>(null);
@@ -587,6 +594,7 @@ export default function HistoryPage() {
   const [sortField, setSortField] = useState<SortField>("date");
   const [sortDir, setSortDir] = useState<"desc" | "asc">("desc");
   const [activeRecord, setActiveRecord] = useState<CampaignHistoryRecord | null>(null);
+  const [showUnsubscribedModal, setShowUnsubscribedModal] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -594,8 +602,12 @@ export default function HistoryPage() {
     setLoading(true);
     setError(null);
     try {
-      const list = await getCampaignHistory();
+      const [list, fetchedLeads] = await Promise.all([
+        getCampaignHistory(),
+        getLeads().catch(() => [] as CampaignLeadRecipient[]),
+      ]);
       setHistory(list);
+      setLeads(fetchedLeads);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to load campaign history.");
     } finally {
@@ -727,6 +739,13 @@ export default function HistoryPage() {
       latestSync,
     };
   }, [history]);
+
+  const unsubscribedEntries = useMemo(
+    () => buildUnsubscribedEntries(leads, history),
+    [leads, history]
+  );
+
+  const totalUnsubscribedCount = Math.max(stats.unsubscribed, unsubscribedEntries.length);
 
   /** Starts STRICTLY from the earliest date present in the API response (zero wasted empty days before data exists) */
   const trendData = useMemo(() => {
@@ -965,6 +984,19 @@ export default function HistoryPage() {
               >
                 <Activity size={14} />
                 <span>Refresh</span>
+              </button>
+              <span className="hist-dock-sep" aria-hidden="true" />
+              <button
+                type="button"
+                className={`hist-action-btn hist-action-btn--ghost${
+                  totalUnsubscribedCount > 0 ? " hist-action-btn--rose" : ""
+                }`}
+                onClick={() => setShowUnsubscribedModal(true)}
+                disabled={loading}
+                title="View unsubscribed users and why they left"
+              >
+                <UserX size={14} />
+                <span>Unsubscribed ({totalUnsubscribedCount})</span>
               </button>
             </div>
             <Link to="/campaigns?tab=compose" className="hist-action-btn hist-action-btn--primary">
@@ -1300,15 +1332,29 @@ export default function HistoryPage() {
                   <strong>{stats.spam}</strong>
                 </div>
               </div>
-              <div className="hist-health-tile">
-                <span className="hist-health-tile__icon hist-health-tile__icon--slate">
+              <button
+                type="button"
+                className={`hist-health-tile hist-health-tile--interactive${
+                  totalUnsubscribedCount > 0 ? " is-rose" : ""
+                }`}
+                onClick={() => setShowUnsubscribedModal(true)}
+                title="View unsubscribed users and why they left"
+              >
+                <span
+                  className={`hist-health-tile__icon ${
+                    totalUnsubscribedCount > 0
+                      ? "hist-health-tile__icon--danger"
+                      : "hist-health-tile__icon--slate"
+                  }`}
+                >
                   <UserX size={14} />
                 </span>
                 <div>
                   <span>Unsubscribed</span>
-                  <strong>{stats.unsubscribed}</strong>
+                  <strong>{totalUnsubscribedCount}</strong>
+                  <small className="hist-health-tile__hint">View reasons →</small>
                 </div>
-              </div>
+              </button>
               <div className="hist-health-tile">
                 <span className="hist-health-tile__icon hist-health-tile__icon--slate">
                   <SkipForward size={14} />
@@ -1798,6 +1844,14 @@ export default function HistoryPage() {
           syncing={syncingId === activeRecord.id}
           onSync={() => void handleSyncSingle(activeRecord.id)}
           onClose={() => setActiveRecord(null)}
+        />
+      )}
+
+      {showUnsubscribedModal && (
+        <UnsubscribedUsersModal
+          leads={leads}
+          history={history}
+          onClose={() => setShowUnsubscribedModal(false)}
         />
       )}
     </main>

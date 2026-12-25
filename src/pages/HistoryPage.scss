@@ -928,6 +928,49 @@
       line-height: 1.15;
     }
   }
+
+  &--interactive {
+    cursor: pointer;
+    font: inherit;
+    text-align: left;
+    transition: background 0.16s ease, border-color 0.16s ease, transform 0.16s ease,
+      box-shadow 0.16s ease;
+    width: 100%;
+
+    &:hover {
+      background: #ffffff;
+      border-color: #cbd5e1;
+      box-shadow: 0 6px 18px -12px rgba(15, 23, 42, 0.25);
+      transform: translateY(-1px);
+    }
+
+    &.is-rose {
+      background: #fff5f6;
+      border-color: #fecdd3;
+
+      &:hover {
+        background: #fff1f2;
+        border-color: #fda4af;
+      }
+    }
+  }
+
+  &__hint {
+    color: #be123c;
+    display: block;
+    font-size: 0.65rem;
+    font-weight: 700;
+    margin-top: 0.1rem;
+  }
+}
+
+.hist-action-btn--rose {
+  color: #be123c;
+
+  &:hover:not(:disabled) {
+    background: #fff1f2;
+    color: #9f1239;
+  }
 }
 
 /* ---------- Enterprise Campaign Comparison Matrix ---------- */

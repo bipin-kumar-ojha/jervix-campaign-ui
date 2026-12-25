@@ -1,5 +1,5 @@
 import { useMemo, useState, type FormEvent } from "react";
-import { FolderPlus, Trash2, Upload, X } from "lucide-react";
+import { Download, FolderPlus, Search, Trash2, Upload, UserX, X } from "lucide-react";
 import {
   buildRecipientsFromMapping,
   CSV_FIELD_DEFINITIONS,
@@ -10,6 +10,7 @@ import {
 } from "../../utils/csvParser";
 import {
   applyPreviewMergeTags,
+  buildUnsubscribedEntries,
   SUGGESTED_GROUP_NAMES,
   type CampaignHistoryRecord,
   type CampaignLeadRecipient,
@@ -546,6 +547,317 @@ export function HistoryDetailModal({
                 </tbody>
               </table>
             </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function UnsubscribedUsersModal({
+  leads,
+  history,
+  onClose,
+}: {
+  leads: CampaignLeadRecipient[];
+  history: CampaignHistoryRecord[];
+  onClose: () => void;
+}) {
+  const [search, setSearch] = useState("");
+  const [reasonFilter, setReasonFilter] = useState<string>("All");
+
+  const entries = useMemo(
+    () => buildUnsubscribedEntries(leads, history),
+    [leads, history]
+  );
+
+  const reasonCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const item of entries) {
+      map.set(item.reason, (map.get(item.reason) || 0) + 1);
+    }
+    return Array.from(map.entries()).sort((a, b) => b[1] - a[1]);
+  }, [entries]);
+
+  const withReasonCount = useMemo(
+    () => entries.filter((e) => e.hasExplicitReason).length,
+    [entries]
+  );
+
+  const fromCampaignCount = useMemo(
+    () => entries.filter((e) => Boolean(e.campaignTitle)).length,
+    [entries]
+  );
+
+  const topReason = useMemo(() => {
+    const explicit = reasonCounts.find(([r]) => r !== "No reason provided");
+    return explicit ? explicit[0] : reasonCounts[0]?.[0] || "—";
+  }, [reasonCounts]);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return entries.filter((item) => {
+      if (reasonFilter !== "All" && item.reason !== reasonFilter) return false;
+      if (!q) return true;
+      return (
+        item.email.toLowerCase().includes(q) ||
+        item.name.toLowerCase().includes(q) ||
+        item.businessName.toLowerCase().includes(q) ||
+        item.reason.toLowerCase().includes(q) ||
+        (item.campaignTitle || "").toLowerCase().includes(q) ||
+        (item.detailNote || "").toLowerCase().includes(q) ||
+        item.groups.some((g) => g.toLowerCase().includes(q))
+      );
+    });
+  }, [entries, reasonFilter, search]);
+
+  const handleExportCsv = () => {
+    const header = [
+      "Name",
+      "Email",
+      "Business",
+      "Groups",
+      "Why They Left",
+      "Source",
+      "Detail Note",
+      "Campaign",
+      "Unsubscribed At",
+    ];
+    const escape = (v: string) => `"${(v || "").replace(/"/g, '""')}"`;
+    const rows = filtered.map((e) =>
+      [
+        e.name,
+        e.email,
+        e.businessName === "—" ? "" : e.businessName,
+        e.groups.join("; "),
+        e.reason,
+        e.sourceLabel,
+        e.detailNote || "",
+        e.campaignTitle || "",
+        e.unsubscribedAt ? new Date(e.unsubscribedAt).toISOString() : "",
+      ]
+        .map(escape)
+        .join(",")
+    );
+    const csv = [header.join(","), ...rows].join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `unsubscribed-users-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  return (
+    <div className="ec-modal-backdrop" role="presentation" onClick={onClose}>
+      <div
+        className="ec-drawer ec-drawer--wide"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="ec-unsub-users-title"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="ec-modal__head">
+          <div>
+            <span className="ec-modal__kicker">Audience Feedback</span>
+            <h2 id="ec-unsub-users-title">Unsubscribed Users &amp; Reasons</h2>
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+            {filtered.length > 0 && (
+              <button
+                type="button"
+                className="ec-btn ec-btn--ghost"
+                onClick={handleExportCsv}
+                style={{ padding: "0.4rem 0.78rem", fontSize: "0.78rem", gap: "0.35rem" }}
+              >
+                <Download size={14} />
+                <span>Export CSV</span>
+              </button>
+            )}
+            <button
+              type="button"
+              className="ec-modal__close"
+              onClick={onClose}
+              aria-label="Close unsubscribed users dialog"
+            >
+              <X size={16} />
+            </button>
+          </div>
+        </div>
+
+        <div className="ec-drawer__body">
+          <div
+            className="ec-drawer__kpis"
+            style={{ gridTemplateColumns: "repeat(auto-fit, minmax(145px, 1fr))" }}
+          >
+            <article className="is-red">
+              <span>Total Unsubscribed</span>
+              <strong>{entries.length}</strong>
+            </article>
+            <article>
+              <span>Reason Provided</span>
+              <strong>{withReasonCount}</strong>
+            </article>
+            <article>
+              <span>Linked to Campaign</span>
+              <strong>{fromCampaignCount}</strong>
+            </article>
+            <article>
+              <span>Top Reason</span>
+              <strong
+                style={{ fontSize: "0.82rem", lineHeight: 1.3, fontWeight: 700 }}
+                title={topReason}
+              >
+                {topReason}
+              </strong>
+            </article>
+          </div>
+
+          {entries.length > 0 && (
+            <>
+              <div className="ec-unsub-toolbar">
+                <label className="ec-unsub-search">
+                  <Search size={14} />
+                  <input
+                    type="text"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder="Search name, email, business, reason, or campaign..."
+                  />
+                </label>
+              </div>
+
+              {reasonCounts.length > 1 && (
+                <div className="ec-unsub-pills" role="group" aria-label="Filter by reason">
+                  <button
+                    type="button"
+                    className={`ec-unsub-pill${reasonFilter === "All" ? " is-active" : ""}`}
+                    onClick={() => setReasonFilter("All")}
+                  >
+                    All <span>{entries.length}</span>
+                  </button>
+                  {reasonCounts.map(([reason, count]) => (
+                    <button
+                      key={reason}
+                      type="button"
+                      className={`ec-unsub-pill${reasonFilter === reason ? " is-active" : ""}`}
+                      onClick={() => setReasonFilter(reason)}
+                      title={reason}
+                    >
+                      <span className="ec-unsub-pill__label">{reason}</span>
+                      <span>{count}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+
+          <div className="ec-drawer__table-wrap">
+            <h3>
+              Opted-Out Contacts{" "}
+              <small style={{ color: "#64748b", fontWeight: 500 }}>
+                ({filtered.length} shown)
+              </small>
+            </h3>
+            {entries.length === 0 ? (
+              <div className="ec-unsub-empty">
+                <span className="ec-unsub-empty__icon">
+                  <UserX size={20} />
+                </span>
+                <strong>No unsubscribed contacts yet</strong>
+                <p>
+                  When someone clicks Unsubscribe in an email or opts out via Brevo,
+                  their details and reason for leaving will appear here.
+                </p>
+              </div>
+            ) : (
+              <div className="ec-table-scroll">
+                <table className="ec-table">
+                  <thead>
+                    <tr>
+                      <th>Contact</th>
+                      <th>Business &amp; Group</th>
+                      <th>Why They Left</th>
+                      <th>Campaign</th>
+                      <th>Date</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filtered.length === 0 ? (
+                      <tr>
+                        <td colSpan={5} className="ec-empty-cell">
+                          No unsubscribed contacts match your search or reason filter.
+                        </td>
+                      </tr>
+                    ) : (
+                      filtered.map((item) => (
+                        <tr key={item.email}>
+                          <td>
+                            <strong>{item.name}</strong>
+                            <small>{item.email}</small>
+                          </td>
+                          <td>
+                            <span>{item.businessName}</span>
+                            {item.groups.length > 0 && (
+                              <small style={{ display: "block", color: "#0d8a78" }}>
+                                {item.groups.join(", ")}
+                              </small>
+                            )}
+                          </td>
+                          <td>
+                            <span
+                              className={`ec-unsub-reason${
+                                item.hasExplicitReason ? " is-explicit" : ""
+                              }`}
+                            >
+                              {item.reason}
+                            </span>
+                            <div className="ec-unsub-meta">
+                              <span className="ec-unsub-source">{item.sourceLabel}</span>
+                              {item.detailNote && (
+                                <small>{item.detailNote}</small>
+                              )}
+                            </div>
+                          </td>
+                          <td>
+                            {item.campaignTitle ? (
+                              <span style={{ fontSize: "0.79rem", color: "#334155" }}>
+                                {item.campaignTitle}
+                              </span>
+                            ) : (
+                              <small style={{ color: "#94a3b8" }}>—</small>
+                            )}
+                          </td>
+                          <td style={{ whiteSpace: "nowrap" }}>
+                            {item.unsubscribedAt ? (
+                              <>
+                                <span style={{ fontSize: "0.79rem", color: "#334155" }}>
+                                  {new Date(item.unsubscribedAt).toLocaleDateString("en-IN", {
+                                    day: "2-digit",
+                                    month: "short",
+                                    year: "numeric",
+                                  })}
+                                </span>
+                                <small style={{ display: "block", color: "#94a3b8" }}>
+                                  {new Date(item.unsubscribedAt).toLocaleTimeString([], {
+                                    hour: "2-digit",
+                                    minute: "2-digit",
+                                  })}
+                                </small>
+                              </>
+                            ) : (
+                              <small style={{ color: "#94a3b8" }}>—</small>
+                            )}
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         </div>
       </div>

@@ -11,9 +11,11 @@ import {
   Send,
   UserPlus,
   Users,
+  UserX,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import {
+  buildUnsubscribedEntries,
   DEFAULT_DAILY_EMAIL_LIMIT,
   getBrevoQuota,
   getCampaignHistory,
@@ -36,7 +38,10 @@ import {
   type OfflineVisit,
   type VisitOutcome,
 } from "../services/offlineVisitsApi";
-import { HistoryDetailModal } from "../components/Campaigns/CampaignModals";
+import {
+  HistoryDetailModal,
+  UnsubscribedUsersModal,
+} from "../components/Campaigns/CampaignModals";
 import { formatShortDate } from "../utils/csvParser";
 import "./DashboardPage.scss";
 
@@ -523,6 +528,7 @@ export default function DashboardPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [activeRecord, setActiveRecord] = useState<CampaignHistoryRecord | null>(null);
+  const [showUnsubscribedModal, setShowUnsubscribedModal] = useState(false);
   const [syncingAll, setSyncingAll] = useState(false);
   const [syncingId, setSyncingId] = useState<string | null>(null);
   const [timeRange, setTimeRange] = useState<TimeRange>("7d");
@@ -719,6 +725,11 @@ export default function DashboardPage() {
     return { points: series, hasData };
   }, [history, timeRange]);
 
+  const unsubscribedEntries = useMemo(
+    () => buildUnsubscribedEntries(leads, history),
+    [leads, history]
+  );
+
   const donutSegments = useMemo<DonutSegment[]>(() => {
     if (donutMode === "audience") {
       return [
@@ -832,6 +843,17 @@ export default function DashboardPage() {
                 <Link to="/contacts" className="dash-header__stat-pill">
                   <b>{metrics.subscribed}</b> subscribed
                 </Link>
+                <button
+                  type="button"
+                  className={`dash-header__stat-pill dash-header__stat-pill--btn${
+                    unsubscribedEntries.length > 0 ? " is-rose" : ""
+                  }`}
+                  onClick={() => setShowUnsubscribedModal(true)}
+                  title="View unsubscribed users and why they left"
+                >
+                  <UserX size={12} />
+                  <b>{unsubscribedEntries.length}</b> unsubscribed
+                </button>
                 <Link to="/contacts" className="dash-header__stat-pill">
                   <b>{groupDistribution.filter((g) => g.name !== "Ungrouped").length}</b> groups
                 </Link>
@@ -1174,6 +1196,22 @@ export default function DashboardPage() {
             }
             centerLabel={donutMode === "delivery" ? "Delivered" : "Contacts"}
           />
+          <div className="dash-panel-foot" style={{ marginTop: "0.75rem" }}>
+            <span>
+              {unsubscribedEntries.length > 0
+                ? `${unsubscribedEntries.length} opted-out contact${
+                    unsubscribedEntries.length === 1 ? "" : "s"
+                  } tracked`
+                : "No unsubscribes recorded"}
+            </span>
+            <button
+              type="button"
+              className="dash-view-all dash-link-btn"
+              onClick={() => setShowUnsubscribedModal(true)}
+            >
+              View unsubscribed →
+            </button>
+          </div>
         </article>
       </section>
 
@@ -1579,9 +1617,20 @@ export default function DashboardPage() {
 
           <div className="dash-panel-foot" style={{ marginTop: "0.95rem" }}>
             <span>
-              {quickTab === "templates"
-                ? `${metrics.customTemplates} custom · ${templates.length - metrics.customTemplates} built-in`
-                : `${metrics.subscribed} subscribed · ${metrics.unsubscribed} unsubscribed`}
+              {quickTab === "templates" ? (
+                `${metrics.customTemplates} custom · ${templates.length - metrics.customTemplates} built-in`
+              ) : (
+                <>
+                  {metrics.subscribed} subscribed ·{" "}
+                  <button
+                    type="button"
+                    className="dash-link-btn dash-link-btn--rose"
+                    onClick={() => setShowUnsubscribedModal(true)}
+                  >
+                    {unsubscribedEntries.length} unsubscribed
+                  </button>
+                </>
+              )}
             </span>
             <Link
               to={quickTab === "templates" ? "/templates" : "/contacts"}
@@ -1601,6 +1650,14 @@ export default function DashboardPage() {
           syncing={syncingId === activeRecord.id}
           onSync={() => void handleSyncRecord(activeRecord.id)}
           onClose={() => setActiveRecord(null)}
+        />
+      )}
+
+      {showUnsubscribedModal && (
+        <UnsubscribedUsersModal
+          leads={leads}
+          history={history}
+          onClose={() => setShowUnsubscribedModal(false)}
         />
       )}
     </main>
