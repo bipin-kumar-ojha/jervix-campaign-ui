@@ -1,6 +1,27 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { Mail } from "lucide-react";
+import {
+  AlertCircle,
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Code2,
+  Eye,
+  FileSpreadsheet,
+  FolderKanban,
+  Mail,
+  Monitor,
+  RefreshCw,
+  Save,
+  Search,
+  Send,
+  Smartphone,
+  Sparkles,
+  Upload,
+  Users,
+} from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import {
   applyBounceSuppression,
@@ -30,16 +51,20 @@ import {
   TemplatePreviewModal,
 } from "../components/Campaigns/CampaignModals";
 import {
+  buildRecipientsFromMapping,
   downloadSampleCsv,
   formatShortDate,
-  parseRecipientsCsv,
+  inspectRawCsv,
   type CsvRecipientRow,
 } from "../utils/csvParser";
+import "./CampaignsPage.scss";
 
 type WorkspaceTab = "compose" | "templates" | "history";
-type RecipientMode = "leads" | "groups" | "csv";
+type ComposeStep = 1 | 2 | 3;
+type RecipientMode = "groups" | "leads" | "csv";
+type CanvasMode = "desktop" | "mobile" | "code";
 
-const MERGE_TAGS = ["{{name}}", "{{business_name}}", "{{unsubscribe_url}}"] as const;
+const MERGE_TAGS = ["{{business_name}}", "{{name}}", "{{unsubscribe_url}}"] as const;
 
 export default function CampaignsPage() {
   const { user } = useAuth();
@@ -57,6 +82,7 @@ export default function CampaignsPage() {
         ? "history"
         : "compose"
   );
+  const [composeStep, setComposeStep] = useState<ComposeStep>(1);
 
   const [leads, setLeads] = useState<CampaignLeadRecipient[]>([]);
   const [groups, setGroups] = useState<ContactGroup[]>([]);
@@ -64,34 +90,42 @@ export default function CampaignsPage() {
   const [history, setHistory] = useState<CampaignHistoryRecord[]>([]);
   const [loadingInitial, setLoadingInitial] = useState(true);
 
+  // Audience state (starts with 0 selected unless passed via URL)
   const [recipientMode, setRecipientMode] = useState<RecipientMode>(
     requestedGroup ? "groups" : "leads"
   );
   const [selectedGroupNames, setSelectedGroupNames] = useState<string[]>(
     requestedGroup ? [requestedGroup] : []
   );
+  const [groupSearch, setGroupSearch] = useState("");
   const [leadGroupFilter, setLeadGroupFilter] = useState<string>("__all__");
   const [leadSearch, setLeadSearch] = useState("");
   const [selectedLeadIds, setSelectedLeadIds] = useState<string[]>([]);
 
+  // Smart CSV state
   const [csvRawText, setCsvRawText] = useState("");
+  const [csvFileName, setCsvFileName] = useState("");
   const [csvRows, setCsvRows] = useState<CsvRecipientRow[]>([]);
+  const [csvDuplicates, setCsvDuplicates] = useState(0);
+  const [csvInvalid, setCsvInvalid] = useState(0);
   const [selectedCsvIds, setSelectedCsvIds] = useState<string[]>([]);
+  const [isDraggingCsv, setIsDraggingCsv] = useState(false);
 
-  const [campaignTitle, setCampaignTitle] = useState(
-    "Dec 2026 Free Single-Page Website Promo"
-  );
+  // Design & details state
+  const [campaignTitle, setCampaignTitle] = useState("");
   const [senderName, setSenderName] = useState(
     user?.defaultSenderName || user?.companyName || "Jervix Technologies"
   );
   const [senderEmail, setSenderEmail] = useState(
     user?.defaultSenderEmail || user?.email || "info@jervix.com"
   );
+  const [showSenderEditor, setShowSenderEditor] = useState(false);
   const [selectedTemplateId, setSelectedTemplateId] = useState("");
   const [subject, setSubject] = useState("");
   const [htmlContent, setHtmlContent] = useState("");
-  const [previewViewport, setPreviewViewport] = useState<"desktop" | "mobile">("desktop");
+  const [canvasMode, setCanvasMode] = useState<CanvasMode>("desktop");
 
+  // Modals & action states
   const [showSaveModal, setShowSaveModal] = useState(false);
   const [savingTemplate, setSavingTemplate] = useState(false);
   const [showTestModal, setShowTestModal] = useState(false);
@@ -109,7 +143,7 @@ export default function CampaignsPage() {
 
   const subjectInputRef = useRef<HTMLInputElement>(null);
   const htmlTextareaRef = useRef<HTMLTextAreaElement>(null);
-  const activeEditorRef = useRef<"subject" | "html">("html");
+  const activeEditorRef = useRef<"subject" | "html">("subject");
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const showToast = useCallback((msg: string) => {
@@ -177,14 +211,16 @@ export default function CampaignsPage() {
         setSelectedTemplateId(initialTpl.id);
         setSubject(initialTpl.subject);
         setHtmlContent(initialTpl.htmlContent);
+        setCampaignTitle((prev) => prev || initialTpl.name);
         if (matchedTemplate) {
           setActiveTab("compose");
+          setComposeStep(2);
           showToast(`Loaded template "${matchedTemplate.name}".`);
         }
       }
     } catch (err) {
       setErrorBanner(
-        err instanceof Error ? err.message : "Unable to load email campaign workspace."
+        err instanceof Error ? err.message : "Unable to load campaign studio."
       );
     } finally {
       setLoadingInitial(false);
@@ -221,22 +257,25 @@ export default function CampaignsPage() {
   }, [leads, leadSearch, leadGroupFilter]);
 
   const groupStats = useMemo(() => {
-    return groups.map((grp) => {
-      const members = leads.filter((l) =>
-        (l.groups || []).some((g) => g.toLowerCase() === grp.name.toLowerCase())
-      );
-      const subscribed = members.filter((l) => isLeadSendable(l)).length;
-      const bounced = members.filter((l) => Boolean(l.bounced)).length;
-      const unsubscribed = members.filter((l) => Boolean(l.unsubscribed) && !l.bounced).length;
-      return {
-        ...grp,
-        total: members.length,
-        subscribed,
-        bounced,
-        unsubscribed,
-      };
-    });
-  }, [groups, leads]);
+    const q = groupSearch.trim().toLowerCase();
+    return groups
+      .map((grp) => {
+        const members = leads.filter((l) =>
+          (l.groups || []).some((g) => g.toLowerCase() === grp.name.toLowerCase())
+        );
+        const subscribed = members.filter((l) => isLeadSendable(l)).length;
+        const bounced = members.filter((l) => Boolean(l.bounced)).length;
+        const unsubscribed = members.filter((l) => Boolean(l.unsubscribed) && !l.bounced).length;
+        return {
+          ...grp,
+          total: members.length,
+          subscribed,
+          bounced,
+          unsubscribed,
+        };
+      })
+      .filter((g) => !q || g.name.toLowerCase().includes(q));
+  }, [groups, leads, groupSearch]);
 
   const groupRecipients = useMemo(() => {
     if (selectedGroupNames.length === 0) return [];
@@ -276,8 +315,8 @@ export default function CampaignsPage() {
     () => csvRows.filter((r) => r.valid && !suppressedEmails.has(r.email.toLowerCase())),
     [csvRows, suppressedEmails]
   );
-  const invalidCsvCount = useMemo(
-    () => csvRows.filter((r) => !r.valid || suppressedEmails.has(r.email.toLowerCase())).length,
+  const suppressedCsvCount = useMemo(
+    () => csvRows.filter((r) => r.valid && suppressedEmails.has(r.email.toLowerCase())).length,
     [csvRows, suppressedEmails]
   );
   const allCsvSelected =
@@ -326,6 +365,13 @@ export default function CampaignsPage() {
     [htmlContent, previewSample]
   );
 
+  // Readiness checks
+  const hasAudience = selectedRecipients.length > 0;
+  const hasTitle = Boolean(campaignTitle.trim());
+  const hasSubject = Boolean(subject.trim());
+  const hasHtml = Boolean(htmlContent.trim());
+  const isReadyToLaunch = hasAudience && hasTitle && hasSubject && hasHtml;
+
   const toggleGroupSelection = (groupName: string) => {
     setSelectedGroupNames((prev) =>
       prev.some((g) => g.toLowerCase() === groupName.toLowerCase())
@@ -351,11 +397,32 @@ export default function CampaignsPage() {
     }
   };
 
-  const processCsvInput = (raw: string) => {
+  const processCsvInput = (raw: string, name = "pasted-list.csv") => {
     setCsvRawText(raw);
-    const parsed = parseRecipientsCsv(raw);
-    setCsvRows(parsed);
-    setSelectedCsvIds(parsed.filter((r) => r.valid).map((r) => r.id));
+    setCsvFileName(raw.trim() ? name : "");
+    if (!raw.trim()) {
+      setCsvRows([]);
+      setSelectedCsvIds([]);
+      setCsvDuplicates(0);
+      setCsvInvalid(0);
+      return;
+    }
+    const inspected = inspectRawCsv(raw);
+    if (!inspected) {
+      setCsvRows([]);
+      setSelectedCsvIds([]);
+      setCsvDuplicates(0);
+      setCsvInvalid(0);
+      return;
+    }
+    const built = buildRecipientsFromMapping(inspected, inspected.suggestedMapping);
+    setCsvRows(built.rows);
+    setCsvDuplicates(built.duplicateCount);
+    setCsvInvalid(built.invalidCount);
+    const autoSelected = built.rows
+      .filter((r) => r.valid && !suppressedEmails.has(r.email.toLowerCase()))
+      .map((r) => r.id);
+    setSelectedCsvIds(autoSelected);
   };
 
   const handleCsvFileUpload = (file?: File) => {
@@ -363,8 +430,8 @@ export default function CampaignsPage() {
     const reader = new FileReader();
     reader.onload = () => {
       const content = typeof reader.result === "string" ? reader.result : "";
-      processCsvInput(content);
-      showToast(`Imported CSV "${file.name}".`);
+      processCsvInput(content, file.name);
+      showToast(`Imported "${file.name}" automatically.`);
     };
     reader.readAsText(file);
   };
@@ -391,11 +458,13 @@ export default function CampaignsPage() {
       setCampaignTitle(template.name);
     }
     setActiveTab("compose");
-    showToast(`Loaded template "${template.name}".`);
+    setComposeStep(2);
+    setCanvasMode("desktop");
+    showToast(`Loaded "${template.name}".`);
   };
 
-  const handleInsertMergeTag = (tag: string) => {
-    const target = activeEditorRef.current;
+  const handleInsertMergeTag = (tag: string, forceTarget?: "subject" | "html") => {
+    const target = forceTarget || activeEditorRef.current;
     const input = target === "subject" ? subjectInputRef.current : htmlTextareaRef.current;
     const currentValue = target === "subject" ? subject : htmlContent;
     const setter = target === "subject" ? setSubject : setHtmlContent;
@@ -458,7 +527,7 @@ export default function CampaignsPage() {
       const detailed = await getCampaignHistoryById(record.id);
       setActiveHistoryRecord((current) => (current?.id === detailed.id ? detailed : current));
     } catch {
-      // Keep summary record already displayed
+      // Keep summary record
     }
   };
 
@@ -489,7 +558,9 @@ export default function CampaignsPage() {
       );
       showToast(result.message);
     } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : "Unable to sync campaign status from Brevo.");
+      setErrorBanner(
+        err instanceof Error ? err.message : "Unable to sync campaign status from Brevo."
+      );
     } finally {
       setSyncingHistoryId(null);
     }
@@ -515,20 +586,24 @@ export default function CampaignsPage() {
   };
 
   const validateBeforeLaunch = (): boolean => {
-    if (selectedRecipients.length === 0) {
-      setErrorBanner("Select at least 1 recipient in Step 1 before launching.");
+    if (!hasAudience) {
+      setComposeStep(1);
+      setErrorBanner("Select at least 1 recipient before launching.");
       return false;
     }
-    if (!campaignTitle.trim()) {
-      setErrorBanner("Enter an internal Campaign Title in Step 2.");
+    if (!hasTitle) {
+      setComposeStep(2);
+      setErrorBanner("Add a Campaign Title before launching.");
       return false;
     }
-    if (!subject.trim()) {
-      setErrorBanner("Enter an email Subject Line before launching.");
+    if (!hasSubject) {
+      setComposeStep(2);
+      setErrorBanner("Add a Subject Line before launching.");
       return false;
     }
-    if (!htmlContent.trim()) {
-      setErrorBanner("HTML email body cannot be empty.");
+    if (!hasHtml) {
+      setComposeStep(2);
+      setErrorBanner("Choose a template or add email HTML content.");
       return false;
     }
     setErrorBanner(null);
@@ -566,55 +641,72 @@ export default function CampaignsPage() {
     }
   };
 
-  return (
-    <main className="ec-page">
-      <section className="ec-hero">
-        <div className="ec-shell">
-          <div className="ec-hero__top ec-hero__top--with-tabs">
-            <div className="ec-hero__copy">
-              <span className="ec-hero__pill">
-                <span className="ec-hero__dot" aria-hidden="true" />
-                Email Marketing · Campaign Studio
-              </span>
-              <h1>
-                Bulk Promotional <span>Email Campaigns</span>
-              </h1>
-              <p>
-                Select leads or import CSV contacts, craft branded HTML campaigns with merge tags, preview Desktop &amp; Mobile layouts, and monitor delivery history.
-              </p>
-            </div>
+  const goNextStep = () => {
+    setErrorBanner(null);
+    setComposeStep((prev) => (prev < 3 ? ((prev + 1) as ComposeStep) : prev));
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
 
-            <div className="ec-hero__actions">
-              <Link to="/templates/new" className="ec-hero-btn ec-hero-btn--primary">
-                + Create Template
-              </Link>
-              <button
-                type="button"
-                className="ec-hero-btn ec-hero-btn--ghost"
-                onClick={() => void loadWorkspaceData()}
-                disabled={loadingInitial}
-              >
-                {loadingInitial ? "Refreshing..." : "Refresh"}
-              </button>
-            </div>
+  const goPrevStep = () => {
+    setErrorBanner(null);
+    setComposeStep((prev) => (prev > 1 ? ((prev - 1) as ComposeStep) : prev));
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  return (
+    <main className="cs-page">
+      {/* Open Ambient Header */}
+      <header className="cs-hero">
+        <div className="cs-hero__inner">
+          <div>
+            <span className="cs-hero__kicker">
+              <span className="cs-hero__dot" aria-hidden="true" />
+              Email Marketing &middot; Campaign Studio
+            </span>
+            <h1>
+              Campaign <span>Studio</span>
+            </h1>
+            <p>
+              Pick your audience, tailor your message, preview live, and launch in three calm steps.
+            </p>
           </div>
 
-          <nav className="ec-tabs" aria-label="Email campaign sections">
+          <div className="cs-hero__toolbar">
+            <Link to="/templates/new" className="ec-hero-btn ec-hero-btn--primary">
+              + New Template
+            </Link>
+            <Link to="/templates" className="ec-hero-btn ec-hero-btn--ghost">
+              Library
+            </Link>
+            <button
+              type="button"
+              className="ec-hero-btn ec-hero-btn--ghost"
+              onClick={() => void loadWorkspaceData()}
+              disabled={loadingInitial}
+            >
+              <RefreshCw size={14} />
+              {loadingInitial ? "Loading..." : "Refresh"}
+            </button>
+          </div>
+        </div>
+
+        <div className="cs-hero__tabs-row">
+          <nav className="ec-tabs" aria-label="Campaign studio views">
             <button
               type="button"
               className={`ec-tab${activeTab === "compose" ? " is-active" : ""}`}
               onClick={() => handleTabChange("compose")}
             >
-              <Mail size={16} />
-              <span>Compose Campaign</span>
-              <span className="ec-tab__badge">{selectedRecipients.length}</span>
+              <Mail size={15} />
+              <span>Compose</span>
             </button>
             <button
               type="button"
               className={`ec-tab${activeTab === "templates" ? " is-active" : ""}`}
               onClick={() => handleTabChange("templates")}
             >
-              <span>Saved Templates</span>
+              <Sparkles size={15} />
+              <span>Templates</span>
               <span className="ec-tab__badge">{templates.length}</span>
             </button>
             <button
@@ -622,14 +714,15 @@ export default function CampaignsPage() {
               className={`ec-tab${activeTab === "history" ? " is-active" : ""}`}
               onClick={() => handleTabChange("history")}
             >
-              <span>Campaign History</span>
+              <Send size={15} />
+              <span>History</span>
               <span className="ec-tab__badge">{history.length}</span>
             </button>
           </nav>
         </div>
-      </section>
+      </header>
 
-      <div className="ec-shell ec-body">
+      <div className="cs-shell cs-body">
         {toastMessage && (
           <div className="ec-banner ec-banner--success" role="status">
             <span>{toastMessage}</span>
@@ -657,92 +750,173 @@ export default function CampaignsPage() {
         )}
 
         {loadingInitial ? (
-          <div className="ec-card ec-loading">Loading campaign workspace...</div>
+          <div className="cs-skeleton-stack" aria-busy="true" aria-label="Loading Campaign Studio">
+            <div className="cs-skel" style={{ height: 68 }} />
+            <div className="cs-skel" style={{ height: 420 }} />
+          </div>
         ) : activeTab === "compose" ? (
-          <div className="ec-compose-flow">
-            {/* STEP 1: RECIPIENTS SELECTION */}
-            <section className="ec-card" aria-labelledby="ec-step-1">
-              <div className="ec-card__head">
-                <div>
-                  <span className="ec-step-kicker">Step 1 · Audience</span>
-                  <h2 id="ec-step-1">Recipients Selection</h2>
-                </div>
-                <span className="ec-selected-badge">
-                  Selected Recipients: <strong>{selectedRecipients.length}</strong>
+          <>
+            {/* Clean Clickable 3-Step Stepper */}
+            <nav className="cs-stepper" aria-label="Campaign builder steps">
+              <button
+                type="button"
+                className={`cs-step-btn${composeStep === 1 ? " is-active" : ""}${hasAudience ? " is-done" : ""}`}
+                onClick={() => setComposeStep(1)}
+              >
+                <span className="cs-step-btn__num">
+                  {hasAudience && composeStep !== 1 ? <Check size={15} /> : "1"}
                 </span>
-              </div>
+                <span className="cs-step-btn__copy">
+                  <span className="cs-step-btn__title">Choose Audience</span>
+                  <span className="cs-step-btn__meta">
+                    {hasAudience
+                      ? `${selectedRecipients.length} sendable contact${selectedRecipients.length === 1 ? "" : "s"}`
+                      : "Groups, contacts, or CSV"}
+                  </span>
+                </span>
+                <span className={`cs-step-btn__badge${hasAudience ? " is-ok" : ""}`}>
+                  {selectedRecipients.length}
+                </span>
+              </button>
 
-              <div className="ec-mode-bar">
-                <div className="ec-mode-pills" role="tablist" aria-label="Recipient source">
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={recipientMode === "groups"}
-                    className={`ec-mode-pill${recipientMode === "groups" ? " is-active" : ""}`}
-                    onClick={() => setRecipientMode("groups")}
-                  >
-                    Send by Group ({groups.length})
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={recipientMode === "leads"}
-                    className={`ec-mode-pill${recipientMode === "leads" ? " is-active" : ""}`}
-                    onClick={() => setRecipientMode("leads")}
-                  >
-                    Individual Contacts ({leads.length})
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={recipientMode === "csv"}
-                    className={`ec-mode-pill${recipientMode === "csv" ? " is-active" : ""}`}
-                    onClick={() => setRecipientMode("csv")}
-                  >
-                    Upload CSV / Paste Emails ({validCsvRows.length})
-                  </button>
+              <button
+                type="button"
+                className={`cs-step-btn${composeStep === 2 ? " is-active" : ""}${hasTitle && hasSubject && hasHtml ? " is-done" : ""}`}
+                onClick={() => setComposeStep(2)}
+              >
+                <span className="cs-step-btn__num">
+                  {hasTitle && hasSubject && hasHtml && composeStep !== 2 ? <Check size={15} /> : "2"}
+                </span>
+                <span className="cs-step-btn__copy">
+                  <span className="cs-step-btn__title">Design &amp; Copy</span>
+                  <span className="cs-step-btn__meta">
+                    {hasSubject ? subject : "Template, subject & preview"}
+                  </span>
+                </span>
+                {hasSubject && hasHtml && (
+                  <span className="cs-step-btn__badge is-ok">Ready</span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                className={`cs-step-btn${composeStep === 3 ? " is-active" : ""}${isReadyToLaunch ? " is-done" : ""}`}
+                onClick={() => setComposeStep(3)}
+              >
+                <span className="cs-step-btn__num">3</span>
+                <span className="cs-step-btn__copy">
+                  <span className="cs-step-btn__title">Review &amp; Launch</span>
+                  <span className="cs-step-btn__meta">
+                    {isReadyToLaunch ? "All checks passed" : "Verify before sending"}
+                  </span>
+                </span>
+                <span className={`cs-step-btn__badge${isReadyToLaunch ? " is-ok" : ""}`}>
+                  {isReadyToLaunch ? "Ready" : "Check"}
+                </span>
+              </button>
+            </nav>
+
+            {/* ================= STEP 1: AUDIENCE ================= */}
+            {composeStep === 1 && (
+              <section className="cs-card" aria-labelledby="cs-audience-heading">
+                <div className="cs-card__head">
+                  <div>
+                    <h2 id="cs-audience-heading">Who should receive this campaign?</h2>
+                    <p>Bounced and unsubscribed contacts are automatically skipped for safer delivery.</p>
+                  </div>
+                  <span className="ec-selected-badge">
+                    Selected: <strong>{selectedRecipients.length}</strong>
+                  </span>
                 </div>
 
-                {recipientMode === "leads" ? (
-                  <div className="ec-search-row">
-                    <input
-                      type="search"
-                      className="ec-search-input"
-                      placeholder="Search name, email, business, or group..."
-                      value={leadSearch}
-                      onChange={(e) => setLeadSearch(e.target.value)}
-                    />
+                <div className="cs-audience-bar">
+                  <div className="cs-seg" role="tablist" aria-label="Audience source">
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={recipientMode === "groups"}
+                      className={`cs-seg__btn${recipientMode === "groups" ? " is-active" : ""}`}
+                      onClick={() => setRecipientMode("groups")}
+                    >
+                      <FolderKanban size={14} />
+                      Groups ({groups.length})
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={recipientMode === "leads"}
+                      className={`cs-seg__btn${recipientMode === "leads" ? " is-active" : ""}`}
+                      onClick={() => setRecipientMode("leads")}
+                    >
+                      <Users size={14} />
+                      Contacts ({leads.length})
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={recipientMode === "csv"}
+                      className={`cs-seg__btn${recipientMode === "csv" ? " is-active" : ""}`}
+                      onClick={() => setRecipientMode("csv")}
+                    >
+                      <FileSpreadsheet size={14} />
+                      CSV ({validCsvRows.length})
+                    </button>
                   </div>
-                ) : recipientMode === "groups" ? (
-                  <Link to="/contacts" className="ec-btn ec-btn--ghost ec-btn--sm">
-                    + Manage Groups
-                  </Link>
-                ) : (
-                  <button
-                    type="button"
-                    className="ec-btn ec-btn--ghost ec-btn--sm"
-                    onClick={downloadSampleCsv}
-                  >
-                    Download Sample CSV
-                  </button>
-                )}
-              </div>
 
-              {recipientMode === "groups" ? (
-                <div style={{ display: "grid", gap: "1rem" }}>
-                  {groupStats.length === 0 ? (
-                    <div className="ec-preview-empty" style={{ minHeight: 160 }}>
-                      <strong>No contact groups created yet</strong>
-                      <p>
-                        Create groups like Restaurant, Institute, or College inside Contacts &amp; Groups to target them in one click.
-                      </p>
-                      <Link to="/contacts" className="ec-btn ec-btn--primary ec-btn--sm">
-                        Go to Contacts &amp; Groups
+                  {recipientMode === "groups" ? (
+                    <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", flexWrap: "wrap" }}>
+                      {groups.length > 4 && (
+                        <div className="cs-search-wrap">
+                          <Search size={14} />
+                          <input
+                            type="search"
+                            placeholder="Find group..."
+                            value={groupSearch}
+                            onChange={(e) => setGroupSearch(e.target.value)}
+                          />
+                        </div>
+                      )}
+                      <Link to="/contacts" className="ec-btn ec-btn--ghost ec-btn--sm">
+                        Manage Groups
                       </Link>
                     </div>
+                  ) : recipientMode === "leads" ? (
+                    <div className="cs-search-wrap">
+                      <Search size={14} />
+                      <input
+                        type="search"
+                        placeholder="Search name, email, business..."
+                        value={leadSearch}
+                        onChange={(e) => setLeadSearch(e.target.value)}
+                      />
+                    </div>
                   ) : (
-                    <>
-                      <div className="ec-group-select-grid">
+                    <button
+                      type="button"
+                      className="ec-btn ec-btn--ghost ec-btn--sm"
+                      onClick={downloadSampleCsv}
+                    >
+                      Sample CSV
+                    </button>
+                  )}
+                </div>
+
+                {/* Groups Picker */}
+                {recipientMode === "groups" && (
+                  <>
+                    {groupStats.length === 0 ? (
+                      <div className="cs-empty">
+                        <FolderKanban size={24} />
+                        <strong>{groupSearch ? `No groups match "${groupSearch}"` : "No groups created yet"}</strong>
+                        <p>
+                          Organize your contacts into groups inside Contacts &amp; Groups to target them in one click.
+                        </p>
+                        <Link to="/contacts" className="ec-btn ec-btn--primary ec-btn--sm">
+                          Open Contacts &amp; Groups
+                        </Link>
+                      </div>
+                    ) : (
+                      <div className="cs-group-grid">
                         {groupStats.map((grp) => {
                           const isSelected = selectedGroupNames.some(
                             (g) => g.toLowerCase() === grp.name.toLowerCase()
@@ -750,23 +924,22 @@ export default function CampaignsPage() {
                           return (
                             <label
                               key={grp.id}
-                              className={`ec-group-select-card${isSelected ? " is-selected" : ""}`}
+                              className={`cs-group-card${isSelected ? " is-selected" : ""}`}
                             >
-                              <div>
+                              <div className="cs-group-card__info">
                                 <strong>{grp.name}</strong>
                                 <span>
-                                  {grp.subscribed} sendable contact
-                                  {grp.subscribed === 1 ? "" : "s"}
+                                  {grp.subscribed} sendable contact{grp.subscribed === 1 ? "" : "s"}
                                 </span>
                                 {(grp.bounced > 0 || grp.unsubscribed > 0) && (
                                   <small>
                                     {[
                                       grp.bounced > 0 ? `${grp.bounced} bounced` : "",
-                                      grp.unsubscribed > 0 ? `${grp.unsubscribed} unsubscribed` : "",
+                                      grp.unsubscribed > 0 ? `${grp.unsubscribed} unsub` : "",
                                     ]
                                       .filter(Boolean)
                                       .join(" · ")}{" "}
-                                    (auto-skipped)
+                                    skipped
                                   </small>
                                 )}
                               </div>
@@ -780,536 +953,752 @@ export default function CampaignsPage() {
                           );
                         })}
                       </div>
+                    )}
 
-                      {selectedGroupNames.length > 0 && (
-                        <div className="ec-table-shell">
-                          <div className="ec-table-toolbar">
-                            <span className="ec-check-label">
-                              Selected group{selectedGroupNames.length === 1 ? "" : "s"}:{" "}
-                              {selectedGroupNames.join(", ")} ({groupRecipients.length} subscribed)
+                    {selectedGroupNames.length > 0 && (
+                      <div className="cs-selected-strip">
+                        <div className="cs-selected-strip__chips">
+                          <span>Selected ({groupRecipients.length} unique):</span>
+                          {selectedGroupNames.map((g) => (
+                            <span key={g} className="cs-chip-tag">
+                              {g}
                             </span>
-                            <button
-                              type="button"
-                              className="ec-text-btn"
-                              onClick={() => setSelectedGroupNames([])}
-                            >
-                              Clear selection
-                            </button>
-                          </div>
-                          <div className="ec-table-scroll">
-                            <table className="ec-table">
-                              <thead>
-                                <tr>
-                                  <th>Name</th>
-                                  <th>Email</th>
-                                  <th>Business</th>
-                                  <th>Group(s)</th>
-                                </tr>
-                              </thead>
-                              <tbody>
-                                {groupRecipients.length === 0 ? (
-                                  <tr>
-                                    <td colSpan={4} className="ec-empty-cell">
-                                      No subscribed contacts in the selected group(s).
-                                    </td>
-                                  </tr>
-                                ) : (
-                                  groupRecipients.map((lead) => (
-                                    <tr key={lead.id}>
-                                      <td>
-                                        <strong>{lead.name}</strong>
-                                      </td>
-                                      <td>{lead.email}</td>
-                                      <td>{lead.businessName}</td>
-                                      <td>
-                                        <div className="ec-group-tags">
-                                          {(lead.groups || []).map((g) => (
-                                            <span key={g} className="ec-group-tag">
-                                              {g}
-                                            </span>
-                                          ))}
-                                        </div>
-                                      </td>
-                                    </tr>
-                                  ))
-                                )}
-                              </tbody>
-                            </table>
-                          </div>
+                          ))}
                         </div>
-                      )}
-                    </>
-                  )}
-                </div>
-              ) : recipientMode === "leads" ? (
-                <div style={{ display: "grid", gap: "0.85rem" }}>
-                  {groups.length > 0 && (
-                    <div className="ec-group-bar">
-                      <button
-                        type="button"
-                        className={`ec-group-pill${leadGroupFilter === "__all__" ? " is-active" : ""}`}
-                        onClick={() => setLeadGroupFilter("__all__")}
-                      >
-                        All Groups
-                      </button>
-                      {groups.map((grp) => (
                         <button
-                          key={grp.id}
                           type="button"
-                          className={`ec-group-pill${
-                            leadGroupFilter.toLowerCase() === grp.name.toLowerCase()
-                              ? " is-active"
-                              : ""
-                          }`}
-                          onClick={() => setLeadGroupFilter(grp.name)}
+                          className="ec-text-btn"
+                          onClick={() => setSelectedGroupNames([])}
                         >
-                          {grp.name}
+                          Clear
                         </button>
-                      ))}
-                    </div>
-                  )}
+                      </div>
+                    )}
+                  </>
+                )}
 
-                  <div className="ec-table-shell">
-                    <div className="ec-table-toolbar">
-                      <label className="ec-check-label">
-                        <input
-                          type="checkbox"
-                          checked={allFilteredLeadsSelected}
-                          onChange={handleToggleAllFilteredLeads}
-                        />
-                        <span>Select All ({selectableFilteredLeads.length} subscribed showing)</span>
-                      </label>
-                      <Link to="/contacts" className="ec-text-btn">
-                        Manage Contacts →
-                      </Link>
-                    </div>
+                {/* Individual Contacts Picker */}
+                {recipientMode === "leads" && (
+                  <div style={{ display: "grid", gap: "0.75rem" }}>
+                    {groups.length > 0 && (
+                      <div className="ec-group-bar">
+                        <button
+                          type="button"
+                          className={`ec-group-pill${leadGroupFilter === "__all__" ? " is-active" : ""}`}
+                          onClick={() => setLeadGroupFilter("__all__")}
+                        >
+                          All Groups
+                        </button>
+                        {groups.map((grp) => (
+                          <button
+                            key={grp.id}
+                            type="button"
+                            className={`ec-group-pill${
+                              leadGroupFilter.toLowerCase() === grp.name.toLowerCase()
+                                ? " is-active"
+                                : ""
+                            }`}
+                            onClick={() => setLeadGroupFilter(grp.name)}
+                          >
+                            {grp.name}
+                          </button>
+                        ))}
+                      </div>
+                    )}
 
-                    <div className="ec-table-scroll">
-                      <table className="ec-table ec-table--clickable">
-                        <thead>
-                          <tr>
-                            <th className="ec-col-check" aria-label="Select" />
-                            <th>Lead Name</th>
-                            <th>Email</th>
-                            <th>Business Name</th>
-                            <th>Group / Status</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {filteredLeads.length === 0 ? (
-                            <tr>
-                              <td colSpan={5} className="ec-empty-cell">
-                                {leads.length === 0
-                                  ? "No contacts yet. Add contacts or switch to CSV upload."
-                                  : `No leads match "${leadSearch}".`}
-                              </td>
-                            </tr>
-                          ) : (
-                            filteredLeads.map((lead) => {
-                              const sendable = isLeadSendable(lead);
-                              const checked = sendable && selectedLeadIds.includes(lead.id);
-                              return (
-                                <tr
-                                  key={lead.id}
-                                  className={checked ? "is-selected" : ""}
-                                  onClick={() => sendable && handleToggleLead(lead.id)}
-                                  style={!sendable ? { opacity: 0.65, cursor: "not-allowed" } : undefined}
-                                >
-                                  <td
-                                    className="ec-col-check"
-                                    onClick={(e) => e.stopPropagation()}
-                                  >
-                                    <input
-                                      type="checkbox"
-                                      checked={checked}
-                                      disabled={!sendable}
-                                      onChange={() => handleToggleLead(lead.id)}
-                                      aria-label={`Select ${lead.name}`}
-                                    />
-                                  </td>
-                                  <td>
-                                    <strong>{lead.name}</strong>
-                                  </td>
-                                  <td>{lead.email}</td>
-                                  <td>{lead.businessName}</td>
-                                  <td>
-                                    {lead.bounced ? (
-                                      <span
-                                        className="ec-status-pill ec-status-pill--bounced"
-                                        title={lead.bounceReason || "Bounced / Failed email (auto-skipped)"}
-                                      >
-                                        {lead.bounceStatus || "Bounced"}
-                                      </span>
-                                    ) : lead.unsubscribed ? (
-                                      <span className="ec-status-pill ec-status-pill--failed">
-                                        Unsubscribed
-                                      </span>
-                                    ) : lead.groups && lead.groups.length > 0 ? (
-                                      <div className="ec-group-tags">
-                                        {lead.groups.map((g) => (
-                                          <span key={g} className="ec-group-tag">
-                                            {g}
-                                          </span>
-                                        ))}
-                                      </div>
-                                    ) : (
-                                      <span className="ec-source-pill">{lead.source}</span>
-                                    )}
-                                  </td>
-                                </tr>
-                              );
-                            })
-                          )}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-                </div>
-              ) : (
-                <div className="ec-csv-panel">
-                  <div className="ec-csv-inputs">
-                    <div className="ec-csv-drop">
-                      <input
-                        ref={fileInputRef}
-                        type="file"
-                        accept=".csv,.txt"
-                        className="ec-sr-only"
-                        onChange={(e) => handleCsvFileUpload(e.target.files?.[0])}
-                      />
-                      <button
-                        type="button"
-                        className="ec-btn ec-btn--ghost"
-                        onClick={() => fileInputRef.current?.click()}
-                      >
-                        Choose CSV File
-                      </button>
-                      <span>
-                        Supports columns: <code>name</code>, <code>email</code>,{" "}
-                        <code>business_name</code>
-                      </span>
-                    </div>
-
-                    <textarea
-                      className="ec-csv-textarea"
-                      rows={5}
-                      placeholder={
-                        "name,email,business_name\nRohan Verma,rohan@finscalelabs.in,FinScale Labs\nAnanya Sharma,ananya@medbridgecare.com,MedBridge Care"
-                      }
-                      value={csvRawText}
-                      onChange={(e) => processCsvInput(e.target.value)}
-                    />
-                  </div>
-
-                  {csvRows.length > 0 && (
                     <div className="ec-table-shell">
                       <div className="ec-table-toolbar">
                         <label className="ec-check-label">
                           <input
                             type="checkbox"
-                            checked={allCsvSelected}
-                            onChange={handleToggleAllCsv}
+                            checked={allFilteredLeadsSelected}
+                            onChange={handleToggleAllFilteredLeads}
                           />
                           <span>
-                            Select All Valid ({validCsvRows.length} valid
-                            {invalidCsvCount > 0
-                              ? `, ${invalidCsvCount} invalid skipped`
-                              : ""}
-                            )
+                            Select all visible ({selectableFilteredLeads.length} sendable)
                           </span>
                         </label>
-                        <button
-                          type="button"
-                          className="ec-text-btn"
-                          onClick={() => processCsvInput("")}
-                        >
-                          Clear CSV
-                        </button>
+                        {selectedLeadIds.length > 0 && (
+                          <button
+                            type="button"
+                            className="ec-text-btn"
+                            onClick={() => setSelectedLeadIds([])}
+                          >
+                            Clear ({selectedLeadIds.length})
+                          </button>
+                        )}
                       </div>
+
                       <div className="ec-table-scroll">
                         <table className="ec-table ec-table--clickable">
                           <thead>
                             <tr>
                               <th className="ec-col-check" aria-label="Select" />
-                              <th>Name</th>
+                              <th>Contact</th>
                               <th>Email</th>
-                              <th>Business Name</th>
-                              <th>Validation</th>
+                              <th>Business</th>
+                              <th>Group / Status</th>
                             </tr>
                           </thead>
                           <tbody>
-                            {csvRows.map((row) => {
-                              const checked = row.valid && selectedCsvIds.includes(row.id);
-                              return (
-                                <tr
-                                  key={row.id}
-                                  className={checked ? "is-selected" : ""}
-                                  onClick={() => row.valid && handleToggleCsvRow(row.id)}
-                                >
-                                  <td
-                                    className="ec-col-check"
-                                    onClick={(e) => e.stopPropagation()}
+                            {filteredLeads.length === 0 ? (
+                              <tr>
+                                <td colSpan={5} className="ec-empty-cell">
+                                  {leads.length === 0
+                                    ? "No contacts yet. Add contacts or switch to CSV."
+                                    : `No contacts match "${leadSearch}".`}
+                                </td>
+                              </tr>
+                            ) : (
+                              filteredLeads.map((lead) => {
+                                const sendable = isLeadSendable(lead);
+                                const checked = sendable && selectedLeadIds.includes(lead.id);
+                                return (
+                                  <tr
+                                    key={lead.id}
+                                    className={checked ? "is-selected" : ""}
+                                    onClick={() => sendable && handleToggleLead(lead.id)}
+                                    style={
+                                      !sendable
+                                        ? { opacity: 0.62, cursor: "not-allowed" }
+                                        : undefined
+                                    }
                                   >
-                                    <input
-                                      type="checkbox"
-                                      checked={checked}
-                                      disabled={!row.valid}
-                                      onChange={() => handleToggleCsvRow(row.id)}
-                                      aria-label={`Select ${row.email}`}
-                                    />
-                                  </td>
-                                  <td>
-                                    <strong>{row.name}</strong>
-                                  </td>
-                                  <td>{row.email}</td>
-                                  <td>{row.businessName}</td>
-                                  <td>
-                                    <span
-                                      className={`ec-status-pill ${
-                                        row.valid
-                                          ? "ec-status-pill--sent"
-                                          : "ec-status-pill--failed"
-                                      }`}
+                                    <td
+                                      className="ec-col-check"
+                                      onClick={(e) => e.stopPropagation()}
                                     >
-                                      {row.valid ? "Valid" : "Invalid Email"}
-                                    </span>
-                                  </td>
-                                </tr>
-                              );
-                            })}
+                                      <input
+                                        type="checkbox"
+                                        checked={checked}
+                                        disabled={!sendable}
+                                        onChange={() => handleToggleLead(lead.id)}
+                                        aria-label={`Select ${lead.name}`}
+                                      />
+                                    </td>
+                                    <td>
+                                      <strong>{lead.name}</strong>
+                                    </td>
+                                    <td>{lead.email}</td>
+                                    <td>{lead.businessName}</td>
+                                    <td>
+                                      {lead.bounced ? (
+                                        <span
+                                          className="ec-status-pill ec-status-pill--bounced"
+                                          title={lead.bounceReason || "Bounced (auto-skipped)"}
+                                        >
+                                          {lead.bounceStatus || "Bounced"}
+                                        </span>
+                                      ) : lead.unsubscribed ? (
+                                        <span className="ec-status-pill ec-status-pill--failed">
+                                          Unsubscribed
+                                        </span>
+                                      ) : lead.groups && lead.groups.length > 0 ? (
+                                        <div className="ec-group-tags">
+                                          {lead.groups.slice(0, 2).map((g) => (
+                                            <span key={g} className="ec-group-tag">
+                                              {g}
+                                            </span>
+                                          ))}
+                                          {lead.groups.length > 2 && (
+                                            <span className="ec-group-tag">
+                                              +{lead.groups.length - 2}
+                                            </span>
+                                          )}
+                                        </div>
+                                      ) : (
+                                        <span className="ec-source-pill">{lead.source}</span>
+                                      )}
+                                    </td>
+                                  </tr>
+                                );
+                              })
+                            )}
                           </tbody>
                         </table>
                       </div>
                     </div>
-                  )}
-                </div>
-              )}
-            </section>
+                  </div>
+                )}
 
-            {/* STEP 2: EMAIL COMPOSER & LIVE PREVIEW */}
-            <section className="ec-card" aria-labelledby="ec-step-2">
-              <div className="ec-card__head">
-                <div>
-                  <span className="ec-step-kicker">Step 2 · Design &amp; Content</span>
-                  <h2 id="ec-step-2">Email Composer &amp; Live Preview</h2>
-                </div>
-
-                <div className="ec-template-loader">
-                  <label htmlFor="ec-template-select">Saved Template</label>
-                  <select
-                    id="ec-template-select"
-                    value={selectedTemplateId}
-                    onChange={(e) => {
-                      const found = templates.find((t) => t.id === e.target.value);
-                      if (found) handleLoadTemplate(found);
-                    }}
-                  >
-                    {templates.length === 0 ? (
-                      <option value="">No saved templates yet</option>
-                    ) : (
-                      templates.map((tpl) => (
-                        <option key={tpl.id} value={tpl.id}>
-                          {tpl.name}
-                        </option>
-                      ))
-                    )}
-                  </select>
-                </div>
-              </div>
-
-              <div className="ec-meta-grid">
-                <label className="ec-field">
-                  <span>Campaign Title (Internal)</span>
-                  <input
-                    type="text"
-                    value={campaignTitle}
-                    onChange={(e) => setCampaignTitle(e.target.value)}
-                    placeholder="e.g., Dec 2026 Free Single-Page Website Promo"
-                  />
-                </label>
-
-                <label className="ec-field">
-                  <span>Sender Name</span>
-                  <input
-                    type="text"
-                    value={senderName}
-                    onChange={(e) => setSenderName(e.target.value)}
-                    placeholder="Your Company Name"
-                  />
-                </label>
-
-                <label className="ec-field">
-                  <span>Sender Email</span>
-                  <input
-                    type="email"
-                    value={senderEmail}
-                    onChange={(e) => setSenderEmail(e.target.value)}
-                    placeholder="info@company.com"
-                  />
-                </label>
-
-                <label className="ec-field ec-field--full">
-                  <span>Subject Line</span>
-                  <input
-                    ref={subjectInputRef}
-                    type="text"
-                    value={subject}
-                    onFocus={() => {
-                      activeEditorRef.current = "subject";
-                    }}
-                    onChange={(e) => setSubject(e.target.value)}
-                    placeholder="Enter compelling email subject line..."
-                  />
-                </label>
-              </div>
-
-              <div className="ec-merge-bar">
-                <div className="ec-merge-bar__chips">
-                  <span className="ec-merge-bar__label">Merge Tags:</span>
-                  {MERGE_TAGS.map((tag) => (
-                    <button
-                      key={tag}
-                      type="button"
-                      className="ec-merge-chip"
-                      onClick={() => handleInsertMergeTag(tag)}
+                {/* Smart Auto-Detect CSV Upload */}
+                {recipientMode === "csv" && (
+                  <div style={{ display: "grid", gap: "0.85rem" }}>
+                    <div
+                      className={`cs-csv-dropzone${isDraggingCsv ? " is-dragging" : ""}`}
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        setIsDraggingCsv(true);
+                      }}
+                      onDragLeave={() => setIsDraggingCsv(false)}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        setIsDraggingCsv(false);
+                        handleCsvFileUpload(e.dataTransfer.files?.[0]);
+                      }}
                     >
-                      + {tag}
-                    </button>
-                  ))}
-                </div>
-                <span className="ec-muted-note">
-                  Inserts at cursor in Subject or HTML editor
-                </span>
-              </div>
-
-              <div className="ec-split-editor">
-                <div className="ec-editor-pane">
-                  <div className="ec-pane-header">
-                    <strong>HTML Code / Content Editor</strong>
-                    <span>{htmlContent.length.toLocaleString()} chars</span>
-                  </div>
-                  <textarea
-                    ref={htmlTextareaRef}
-                    className="ec-html-textarea"
-                    value={htmlContent}
-                    onFocus={() => {
-                      activeEditorRef.current = "html";
-                    }}
-                    onChange={(e) => setHtmlContent(e.target.value)}
-                    spellCheck={false}
-                    aria-label="HTML Email Code Editor"
-                  />
-                </div>
-
-                <div className="ec-preview-pane">
-                  <div className="ec-pane-header">
-                    <div>
-                      <strong>Live HTML Preview</strong>
-                      <small>
-                        Sample: {previewSample.name} · {previewSample.businessName}
-                      </small>
+                      <div className="cs-csv-dropzone__lead">
+                        <Upload size={20} />
+                        <div>
+                          <strong>
+                            {csvFileName || "Drop any CSV, TSV, or TXT file here"}
+                          </strong>
+                          <span>
+                            Any column order works &mdash; emails, names, and businesses are detected automatically.
+                          </span>
+                        </div>
+                      </div>
+                      <div>
+                        <input
+                          ref={fileInputRef}
+                          type="file"
+                          accept=".csv,.tsv,.txt"
+                          className="ec-sr-only"
+                          onChange={(e) => {
+                            handleCsvFileUpload(e.target.files?.[0]);
+                            e.target.value = "";
+                          }}
+                        />
+                        <button
+                          type="button"
+                          className="ec-btn ec-btn--secondary ec-btn--sm"
+                          onClick={() => fileInputRef.current?.click()}
+                        >
+                          {csvRawText.trim() ? "Replace File" : "Choose File"}
+                        </button>
+                      </div>
                     </div>
-                    <div className="ec-viewport-toggle" role="group" aria-label="Preview width">
-                      <button
-                        type="button"
-                        className={previewViewport === "desktop" ? "is-active" : ""}
-                        onClick={() => setPreviewViewport("desktop")}
-                      >
-                        Desktop
-                      </button>
-                      <button
-                        type="button"
-                        className={previewViewport === "mobile" ? "is-active" : ""}
-                        onClick={() => setPreviewViewport("mobile")}
-                      >
-                        Mobile
-                      </button>
-                    </div>
-                  </div>
 
-                  <div className="ec-envelope-strip">
-                    <div>
-                      <span>From:</span>{" "}
-                      <strong>
-                        {senderName || "Campaign Team"} &lt;
-                        {senderEmail || "info@jervix.com"}&gt;
-                      </strong>
-                    </div>
-                    <div>
-                      <span>Subject:</span> <strong>{renderedPreviewSubject}</strong>
-                    </div>
-                  </div>
-
-                  <div className={`ec-preview-stage ec-preview-stage--${previewViewport}`}>
-                    {htmlContent.trim() ? (
-                      <iframe
-                        sandbox=""
-                        title="Live HTML Email Preview"
-                        srcDoc={renderedPreviewHtml}
+                    {!csvRawText.trim() && (
+                      <textarea
+                        className="ec-csv-textarea"
+                        rows={4}
+                        placeholder="Or simply paste rows / email addresses from Excel or Google Sheets..."
+                        value={csvRawText}
+                        onChange={(e) => processCsvInput(e.target.value)}
                       />
-                    ) : (
-                      <div className="ec-preview-empty">
-                        <strong>Preview waiting for HTML</strong>
-                        <p>
-                          Write or paste HTML on the left, or load a saved template above.
-                        </p>
+                    )}
+
+                    {csvRows.length > 0 && (
+                      <>
+                        <div className="cs-csv-stats">
+                          <span className="cs-csv-pill cs-csv-pill--ok">
+                            <strong>{validCsvRows.length}</strong> ready to send
+                          </span>
+                          {csvDuplicates > 0 && (
+                            <span className="cs-csv-pill">{csvDuplicates} duplicate skipped</span>
+                          )}
+                          {suppressedCsvCount > 0 && (
+                            <span className="cs-csv-pill cs-csv-pill--warn">
+                              {suppressedCsvCount} bounced/unsub skipped
+                            </span>
+                          )}
+                          {csvInvalid > 0 && (
+                            <span className="cs-csv-pill cs-csv-pill--warn">
+                              {csvInvalid} invalid
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            className="ec-text-btn"
+                            style={{ marginLeft: "auto" }}
+                            onClick={() => processCsvInput("")}
+                          >
+                            Clear CSV
+                          </button>
+                        </div>
+
+                        <div className="ec-table-shell">
+                          <div className="ec-table-toolbar">
+                            <label className="ec-check-label">
+                              <input
+                                type="checkbox"
+                                checked={allCsvSelected}
+                                onChange={handleToggleAllCsv}
+                              />
+                              <span>Select all sendable ({validCsvRows.length})</span>
+                            </label>
+                          </div>
+                          <div className="ec-table-scroll">
+                            <table className="ec-table ec-table--clickable">
+                              <thead>
+                                <tr>
+                                  <th className="ec-col-check" aria-label="Select" />
+                                  <th>Name</th>
+                                  <th>Email</th>
+                                  <th>Business</th>
+                                  <th>Status</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {csvRows.slice(0, 60).map((row) => {
+                                  const isSuppressed =
+                                    row.valid && suppressedEmails.has(row.email.toLowerCase());
+                                  const sendable = row.valid && !isSuppressed;
+                                  const checked = sendable && selectedCsvIds.includes(row.id);
+                                  return (
+                                    <tr
+                                      key={row.id}
+                                      className={checked ? "is-selected" : ""}
+                                      onClick={() => sendable && handleToggleCsvRow(row.id)}
+                                      style={!sendable ? { opacity: 0.62 } : undefined}
+                                    >
+                                      <td
+                                        className="ec-col-check"
+                                        onClick={(e) => e.stopPropagation()}
+                                      >
+                                        <input
+                                          type="checkbox"
+                                          checked={checked}
+                                          disabled={!sendable}
+                                          onChange={() => handleToggleCsvRow(row.id)}
+                                          aria-label={`Select ${row.email}`}
+                                        />
+                                      </td>
+                                      <td>
+                                        <strong>{row.name}</strong>
+                                      </td>
+                                      <td>{row.email}</td>
+                                      <td>{row.businessName}</td>
+                                      <td>
+                                        <span
+                                          className={`ec-status-pill ${
+                                            sendable
+                                              ? "ec-status-pill--sent"
+                                              : isSuppressed
+                                                ? "ec-status-pill--bounced"
+                                                : "ec-status-pill--failed"
+                                          }`}
+                                        >
+                                          {sendable
+                                            ? "Ready"
+                                            : isSuppressed
+                                              ? "Skipped"
+                                              : "Invalid"}
+                                        </span>
+                                      </td>
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                )}
+              </section>
+            )}
+
+            {/* ================= STEP 2: DESIGN & COPY ================= */}
+            {composeStep === 2 && (
+              <div className="cs-composer">
+                {/* Left Clean Details Panel */}
+                <aside className="cs-card cs-sidebar">
+                  <div className="cs-field">
+                    <div className="cs-field__label-row">
+                      <label htmlFor="cs-tpl-select">Template</label>
+                      <Link to="/templates" className="ec-text-btn" style={{ fontSize: "0.73rem" }}>
+                        Browse Library →
+                      </Link>
+                    </div>
+                    <select
+                      id="cs-tpl-select"
+                      value={selectedTemplateId}
+                      onChange={(e) => {
+                        const found = templates.find((t) => t.id === e.target.value);
+                        if (found) handleLoadTemplate(found);
+                      }}
+                    >
+                      {templates.length === 0 ? (
+                        <option value="">No saved templates</option>
+                      ) : (
+                        templates.map((tpl) => (
+                          <option key={tpl.id} value={tpl.id}>
+                            {tpl.name}
+                          </option>
+                        ))
+                      )}
+                    </select>
+                  </div>
+
+                  <div className="cs-field">
+                    <label htmlFor="cs-campaign-title">Campaign Name</label>
+                    <input
+                      id="cs-campaign-title"
+                      type="text"
+                      value={campaignTitle}
+                      onChange={(e) => setCampaignTitle(e.target.value)}
+                      placeholder="e.g., Apparel Brands — Dec Preview"
+                    />
+                    <small>Internal label for your delivery history.</small>
+                  </div>
+
+                  <div className="cs-field">
+                    <label htmlFor="cs-subject">Subject Line</label>
+                    <input
+                      id="cs-subject"
+                      ref={subjectInputRef}
+                      type="text"
+                      value={subject}
+                      onFocus={() => {
+                        activeEditorRef.current = "subject";
+                      }}
+                      onChange={(e) => setSubject(e.target.value)}
+                      placeholder="Write a clear, catchy subject line..."
+                    />
+                    <div className="cs-merge-row">
+                      {MERGE_TAGS.slice(0, 2).map((tag) => (
+                        <button
+                          key={tag}
+                          type="button"
+                          className="cs-merge-chip"
+                          onClick={() => handleInsertMergeTag(tag, "subject")}
+                        >
+                          + {tag}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Collapsible Sender Settings */}
+                  <div className="cs-sender-box">
+                    <div className="cs-sender-box__summary">
+                      <div style={{ minWidth: 0 }}>
+                        <strong>{senderName || "Sender Name"}</strong>
+                        <span>{senderEmail || "info@jervix.com"}</span>
+                      </div>
+                      <button
+                        type="button"
+                        className="ec-btn ec-btn--ghost ec-btn--sm"
+                        onClick={() => setShowSenderEditor((prev) => !prev)}
+                      >
+                        {showSenderEditor ? (
+                          <>
+                            Done <ChevronUp size={13} />
+                          </>
+                        ) : (
+                          <>
+                            Edit <ChevronDown size={13} />
+                          </>
+                        )}
+                      </button>
+                    </div>
+
+                    {showSenderEditor && (
+                      <div className="cs-sender-box__fields">
+                        <div className="cs-field">
+                          <label htmlFor="cs-sender-name">Sender Name</label>
+                          <input
+                            id="cs-sender-name"
+                            type="text"
+                            value={senderName}
+                            onChange={(e) => setSenderName(e.target.value)}
+                            placeholder="Jervix Technologies"
+                          />
+                        </div>
+                        <div className="cs-field">
+                          <label htmlFor="cs-sender-email">Sender Email</label>
+                          <input
+                            id="cs-sender-email"
+                            type="email"
+                            value={senderEmail}
+                            onChange={(e) => setSenderEmail(e.target.value)}
+                            placeholder="info@jervix.com"
+                          />
+                        </div>
                       </div>
                     )}
                   </div>
-                </div>
+
+                  <div className="cs-sidebar-actions">
+                    <button
+                      type="button"
+                      className="ec-btn ec-btn--ghost ec-btn--sm"
+                      onClick={() => setShowSaveModal(true)}
+                    >
+                      <Save size={14} /> Save Template
+                    </button>
+                    <button
+                      type="button"
+                      className="ec-btn ec-btn--secondary ec-btn--sm"
+                      onClick={() => setShowTestModal(true)}
+                    >
+                      <Send size={14} /> Send Test
+                    </button>
+                  </div>
+                </aside>
+
+                {/* Right Spacious Live Preview / Code Toggle */}
+                <section className="cs-canvas" aria-label="Email preview and editor">
+                  <div className="cs-canvas__bar">
+                    <div className="cs-seg" role="group" aria-label="View mode">
+                      <button
+                        type="button"
+                        className={`cs-seg__btn${canvasMode === "desktop" ? " is-active" : ""}`}
+                        onClick={() => setCanvasMode("desktop")}
+                      >
+                        <Monitor size={14} /> Desktop
+                      </button>
+                      <button
+                        type="button"
+                        className={`cs-seg__btn${canvasMode === "mobile" ? " is-active" : ""}`}
+                        onClick={() => setCanvasMode("mobile")}
+                      >
+                        <Smartphone size={14} /> Mobile
+                      </button>
+                      <button
+                        type="button"
+                        className={`cs-seg__btn${canvasMode === "code" ? " is-active" : ""}`}
+                        onClick={() => setCanvasMode("code")}
+                      >
+                        <Code2 size={14} /> Edit HTML
+                      </button>
+                    </div>
+
+                    <span className="cs-canvas__sample">
+                      Previewing: <strong>{previewSample.businessName}</strong>
+                    </span>
+                  </div>
+
+                  {canvasMode === "code" ? (
+                    <div className="cs-code-wrap">
+                      <div className="cs-code-wrap__bar">
+                        <div className="cs-merge-row" style={{ marginTop: 0 }}>
+                          <span>Insert:</span>
+                          {MERGE_TAGS.map((tag) => (
+                            <button
+                              key={tag}
+                              type="button"
+                              className="cs-merge-chip"
+                              onClick={() => handleInsertMergeTag(tag, "html")}
+                            >
+                              + {tag}
+                            </button>
+                          ))}
+                        </div>
+                        <span>{htmlContent.length.toLocaleString()} chars</span>
+                      </div>
+                      <textarea
+                        ref={htmlTextareaRef}
+                        value={htmlContent}
+                        onFocus={() => {
+                          activeEditorRef.current = "html";
+                        }}
+                        onChange={(e) => setHtmlContent(e.target.value)}
+                        spellCheck={false}
+                        aria-label="HTML email body"
+                      />
+                    </div>
+                  ) : (
+                    <>
+                      <div className="cs-envelope">
+                        <div>
+                          From: <strong>{senderName || "Campaign Team"}</strong> &lt;
+                          {senderEmail || "info@jervix.com"}&gt;
+                        </div>
+                        <div>
+                          Subject: <strong>{renderedPreviewSubject}</strong>
+                        </div>
+                      </div>
+
+                      <div
+                        className={`cs-stage${canvasMode === "mobile" ? " cs-stage--mobile" : ""}`}
+                      >
+                        {htmlContent.trim() ? (
+                          <iframe
+                            sandbox=""
+                            title="Live Email Preview"
+                            srcDoc={renderedPreviewHtml}
+                          />
+                        ) : (
+                          <div className="cs-empty" style={{ width: "100%", margin: "auto" }}>
+                            <Eye size={24} />
+                            <strong>No email design loaded yet</strong>
+                            <p>Pick a saved template on the left or switch to Edit HTML to paste your layout.</p>
+                          </div>
+                        )}
+                      </div>
+                    </>
+                  )}
+                </section>
               </div>
+            )}
 
-              {/* STEP 3: ACTION BAR */}
-              <div className="ec-action-bar">
-                <div className="ec-action-bar__summary">
-                  <span>Ready summary:</span>
-                  <strong>
-                    {selectedRecipients.length} recipient
-                    {selectedRecipients.length === 1 ? "" : "s"}
-                  </strong>
-                  <span>·</span>
-                  <span>From {senderEmail || "info@jervix.com"}</span>
-                </div>
+            {/* ================= STEP 3: REVIEW & LAUNCH ================= */}
+            {composeStep === 3 && (
+              <div className="cs-review">
+                <section className="cs-card">
+                  <div className="cs-card__head">
+                    <div>
+                      <h2>Pre-Flight Checklist</h2>
+                      <p>Quickly verify everything before sending to your recipients.</p>
+                    </div>
+                  </div>
 
-                <div className="ec-action-bar__buttons">
-                  <button
-                    type="button"
-                    className="ec-btn ec-btn--ghost"
-                    onClick={() => setShowSaveModal(true)}
-                  >
-                    Save as Template
-                  </button>
-                  <button
-                    type="button"
-                    className="ec-btn ec-btn--secondary"
-                    onClick={() => setShowTestModal(true)}
-                  >
-                    Send Test Email
-                  </button>
+                  <div className="cs-checklist">
+                    <button
+                      type="button"
+                      className={`cs-check-item${hasAudience ? " is-ok" : " is-missing"}`}
+                      onClick={() => setComposeStep(1)}
+                    >
+                      <span className="cs-check-item__left">
+                        <span className={`cs-check-item__icon${hasAudience ? " is-ok" : " is-missing"}`}>
+                          {hasAudience ? <Check size={15} /> : <AlertCircle size={15} />}
+                        </span>
+                        <span>
+                          <strong>Audience</strong>
+                          <span>
+                            {hasAudience
+                              ? `${selectedRecipients.length} sendable recipient${selectedRecipients.length === 1 ? "" : "s"} (${recipientMode === "groups" ? selectedGroupNames.join(", ") : recipientMode.toUpperCase()})`
+                              : "No recipients selected yet"}
+                          </span>
+                        </span>
+                      </span>
+                      <em>{hasAudience ? "Edit" : "Select →"}</em>
+                    </button>
+
+                    <button
+                      type="button"
+                      className={`cs-check-item${hasTitle ? " is-ok" : " is-missing"}`}
+                      onClick={() => setComposeStep(2)}
+                    >
+                      <span className="cs-check-item__left">
+                        <span className={`cs-check-item__icon${hasTitle ? " is-ok" : " is-missing"}`}>
+                          {hasTitle ? <Check size={15} /> : <AlertCircle size={15} />}
+                        </span>
+                        <span>
+                          <strong>Campaign Name</strong>
+                          <span>{hasTitle ? campaignTitle : "Missing internal campaign name"}</span>
+                        </span>
+                      </span>
+                      <em>Edit</em>
+                    </button>
+
+                    <button
+                      type="button"
+                      className={`cs-check-item${hasSubject ? " is-ok" : " is-missing"}`}
+                      onClick={() => setComposeStep(2)}
+                    >
+                      <span className="cs-check-item__left">
+                        <span className={`cs-check-item__icon${hasSubject ? " is-ok" : " is-missing"}`}>
+                          {hasSubject ? <Check size={15} /> : <AlertCircle size={15} />}
+                        </span>
+                        <span>
+                          <strong>Subject Line</strong>
+                          <span>{hasSubject ? renderedPreviewSubject : "Missing email subject line"}</span>
+                        </span>
+                      </span>
+                      <em>Edit</em>
+                    </button>
+
+                    <button
+                      type="button"
+                      className={`cs-check-item${hasHtml ? " is-ok" : " is-missing"}`}
+                      onClick={() => {
+                        setComposeStep(2);
+                        setCanvasMode("desktop");
+                      }}
+                    >
+                      <span className="cs-check-item__left">
+                        <span className={`cs-check-item__icon${hasHtml ? " is-ok" : " is-missing"}`}>
+                          {hasHtml ? <Check size={15} /> : <AlertCircle size={15} />}
+                        </span>
+                        <span>
+                          <strong>Sender &amp; Design</strong>
+                          <span>
+                            From {senderName} &lt;{senderEmail}&gt;
+                          </span>
+                        </span>
+                      </span>
+                      <em>Preview</em>
+                    </button>
+                  </div>
+
+                  {selectedRecipients.length > 0 && (
+                    <div style={{ marginTop: "1.1rem" }}>
+                      <span className="cs-field__label">Sample recipients ({selectedRecipients.length} total)</span>
+                      <div className="cs-recipient-preview">
+                        {selectedRecipients.slice(0, 8).map((r) => (
+                          <span key={r.email} className="cs-recipient-chip">
+                            {r.businessName || r.name} &middot; {r.email}
+                          </span>
+                        ))}
+                        {selectedRecipients.length > 8 && (
+                          <span className="cs-recipient-chip">
+                            +{selectedRecipients.length - 8} more
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </section>
+
+                <aside className="cs-card cs-launch-card">
+                  <div>
+                    <h2 style={{ margin: 0, fontSize: "1rem", fontWeight: 750 }}>Email Snapshot</h2>
+                    <p style={{ margin: "0.2rem 0 0", fontSize: "0.78rem", color: "#64748b" }}>
+                      Rendered for {previewSample.businessName}
+                    </p>
+                  </div>
+
+                  <div className="cs-launch-card__preview">
+                    {htmlContent.trim() ? (
+                      <iframe
+                        sandbox=""
+                        title="Campaign Snapshot Preview"
+                        srcDoc={renderedPreviewHtml}
+                      />
+                    ) : null}
+                  </div>
+
                   <button
                     type="button"
                     className="ec-btn ec-btn--primary"
+                    style={{ width: "100%", justifyContent: "center", minHeight: 44 }}
                     onClick={handleOpenLaunchConfirm}
                   >
-                    Launch Campaign
+                    <Send size={15} />
+                    {hasAudience
+                      ? `Launch to ${selectedRecipients.length} Recipient${selectedRecipients.length === 1 ? "" : "s"}`
+                      : "Launch Campaign"}
                   </button>
-                </div>
+
+                  <div className="cs-sidebar-actions">
+                    <button
+                      type="button"
+                      className="ec-btn ec-btn--secondary ec-btn--sm"
+                      onClick={() => setShowTestModal(true)}
+                    >
+                      Send Test First
+                    </button>
+                    <button
+                      type="button"
+                      className="ec-btn ec-btn--ghost ec-btn--sm"
+                      onClick={() => setShowSaveModal(true)}
+                    >
+                      Save Template
+                    </button>
+                  </div>
+                </aside>
               </div>
-            </section>
-          </div>
+            )}
+          </>
         ) : activeTab === "templates" ? (
-          <section className="ec-card" aria-labelledby="ec-templates-heading">
-            <div className="ec-card__head">
+          <section className="cs-card" aria-labelledby="ec-templates-heading">
+            <div className="cs-card__head">
               <div>
-                <span className="ec-step-kicker">Reusable Layouts</span>
-                <h2 id="ec-templates-heading">Saved Email Templates</h2>
+                <h2 id="ec-templates-heading">Saved Templates</h2>
+                <p>Click any template to load it directly into Step 2 of Campaign Studio.</p>
               </div>
               <div className="ec-template-tools">
-                <Link to="/templates/new" className="ec-btn ec-btn--primary">
-                  + Create New Template
+                <Link to="/templates/new" className="ec-btn ec-btn--primary ec-btn--sm">
+                  + New Template
                 </Link>
                 <button
                   type="button"
-                  className="ec-btn ec-btn--ghost"
+                  className="ec-btn ec-btn--ghost ec-btn--sm"
                   onClick={() => handleTabChange("compose")}
                 >
                   Back to Composer
@@ -1318,13 +1707,12 @@ export default function CampaignsPage() {
             </div>
 
             {templates.length === 0 ? (
-              <div className="ec-preview-empty">
+              <div className="cs-empty">
+                <Sparkles size={24} />
                 <strong>No saved email templates yet</strong>
-                <p>
-                  Create your first reusable HTML promotional template to load it into campaigns in one click.
-                </p>
-                <Link to="/templates/new" className="ec-btn ec-btn--primary">
-                  + Create New Template
+                <p>Create your first reusable template to load it into campaigns in one click.</p>
+                <Link to="/templates/new" className="ec-btn ec-btn--primary ec-btn--sm">
+                  + Create Template
                 </Link>
               </div>
             ) : (
@@ -1333,7 +1721,7 @@ export default function CampaignsPage() {
                   <article className="ec-template-card" key={tpl.id}>
                     <div className="ec-template-card__top">
                       <span className={`ec-source-pill${tpl.isDefault ? " is-gold" : ""}`}>
-                        {tpl.isDefault ? "Default Promo" : "Saved Template"}
+                        {tpl.isDefault ? "Default" : "Template"}
                       </span>
                       <small>{formatShortDate(tpl.updatedAt)}</small>
                     </div>
@@ -1347,7 +1735,7 @@ export default function CampaignsPage() {
                         className="ec-btn ec-btn--primary ec-btn--sm"
                         onClick={() => handleLoadTemplate(tpl)}
                       >
-                        Load in Composer
+                        Use Template
                       </button>
                       <button
                         type="button"
@@ -1370,7 +1758,7 @@ export default function CampaignsPage() {
                           disabled={deletingTemplateId === tpl.id}
                           onClick={() => void handleDeleteTemplate(tpl)}
                         >
-                          {deletingTemplateId === tpl.id ? "Deleting..." : "Delete"}
+                          {deletingTemplateId === tpl.id ? "..." : "Delete"}
                         </button>
                       )}
                     </div>
@@ -1380,11 +1768,11 @@ export default function CampaignsPage() {
             )}
           </section>
         ) : (
-          <section className="ec-card" aria-labelledby="ec-history-heading">
-            <div className="ec-card__head">
+          <section className="cs-card" aria-labelledby="ec-history-heading">
+            <div className="cs-card__head">
               <div>
-                <span className="ec-step-kicker">Dispatch Logs</span>
                 <h2 id="ec-history-heading">Campaign History</h2>
+                <p>Click any campaign row to inspect recipient-level Brevo delivery statuses.</p>
               </div>
               <div className="ec-inline-actions">
                 <button
@@ -1393,11 +1781,11 @@ export default function CampaignsPage() {
                   onClick={() => void handleSyncAllHistory()}
                   disabled={syncingHistoryAll}
                 >
-                  {syncingHistoryAll ? "Syncing Brevo..." : "Sync Brevo Status"}
+                  {syncingHistoryAll ? "Syncing..." : "Sync Brevo Status"}
                 </button>
-                <span className="ec-muted-note">
-                  Click any row to inspect real Brevo statuses
-                </span>
+                <Link to="/history" className="ec-btn ec-btn--secondary ec-btn--sm">
+                  Full Analytics →
+                </Link>
               </div>
             </div>
 
@@ -1405,13 +1793,13 @@ export default function CampaignsPage() {
               <table className="ec-table ec-table--clickable">
                 <thead>
                   <tr>
-                    <th>Campaign Title</th>
+                    <th>Campaign</th>
                     <th>Subject</th>
                     <th>Total</th>
                     <th>Delivered</th>
                     <th>Opened</th>
                     <th>Clicked</th>
-                    <th>Bounced / Failed</th>
+                    <th>Bounced</th>
                     <th>Status</th>
                     <th>Date</th>
                   </tr>
@@ -1420,7 +1808,7 @@ export default function CampaignsPage() {
                   {history.length === 0 ? (
                     <tr>
                       <td colSpan={9} className="ec-empty-cell">
-                        No campaigns dispatched yet. Compose and launch your first campaign in Step 1–3.
+                        No campaigns sent yet. Launch your first campaign in Compose.
                       </td>
                     </tr>
                   ) : (
@@ -1453,6 +1841,62 @@ export default function CampaignsPage() {
           </section>
         )}
       </div>
+
+      {/* Persistent Sticky Bottom Action Dock while Composing */}
+      {!loadingInitial && activeTab === "compose" && (
+        <div className="cs-dock" role="region" aria-label="Campaign navigation">
+          <div className="cs-dock__inner">
+            <div className="cs-dock__status">
+              <span>Step {composeStep} of 3</span>
+              <span>&middot;</span>
+              <strong>
+                {selectedRecipients.length} recipient
+                {selectedRecipients.length === 1 ? "" : "s"}
+              </strong>
+              {isReadyToLaunch && (
+                <>
+                  <span>&middot;</span>
+                  <span style={{ color: "#0d8a78", fontWeight: 650 }}>Ready to launch</span>
+                </>
+              )}
+            </div>
+
+            <div className="cs-dock__actions">
+              {composeStep > 1 && (
+                <button
+                  type="button"
+                  className="ec-btn ec-btn--ghost ec-btn--sm"
+                  onClick={goPrevStep}
+                >
+                  <ArrowLeft size={14} /> Back
+                </button>
+              )}
+
+              {composeStep < 3 ? (
+                <button
+                  type="button"
+                  className="ec-btn ec-btn--primary ec-btn--sm"
+                  onClick={goNextStep}
+                >
+                  {composeStep === 1 ? "Next: Design & Copy" : "Next: Review & Launch"}
+                  <ArrowRight size={14} />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="ec-btn ec-btn--primary ec-btn--sm"
+                  onClick={handleOpenLaunchConfirm}
+                >
+                  <Send size={14} />
+                  {hasAudience
+                    ? `Launch to ${selectedRecipients.length}`
+                    : "Launch Campaign"}
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {showSaveModal && (
         <SaveTemplateModal
