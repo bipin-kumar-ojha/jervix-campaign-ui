@@ -498,6 +498,26 @@ function writeLocal<T>(key: string, value: T) {
 }
 
 const LOCAL_PREVIEW_ASSETS: Record<string, string> = {
+  "https://mail.jervix.com/assets/fashion-hero-modern.jpg":
+    "/assets/fashion-hero-modern.jpg",
+  "https://mail.jervix.com/assets/fashion-prod-dress.jpg":
+    "/assets/fashion-prod-dress.jpg",
+  "https://mail.jervix.com/assets/fashion-prod-jacket.jpg":
+    "/assets/fashion-prod-jacket.jpg",
+  "https://mail.jervix.com/assets/fashion-prod-ethnic.jpg":
+    "/assets/fashion-prod-ethnic.jpg",
+  "https://mail.jervix.com/assets/fashion-prod-street.jpg":
+    "/assets/fashion-prod-street.jpg",
+  "https://mail.jervix.com/assets/fashion-banner-drop.jpg":
+    "/assets/fashion-banner-drop.jpg",
+  "https://mail.jervix.com/assets/fashion-icon-ship.png":
+    "/assets/fashion-icon-ship.png",
+  "https://mail.jervix.com/assets/fashion-icon-return.png":
+    "/assets/fashion-icon-return.png",
+  "https://mail.jervix.com/assets/fashion-icon-quality.png":
+    "/assets/fashion-icon-quality.png",
+  "https://mail.jervix.com/assets/fashion-icon-pay.png":
+    "/assets/fashion-icon-pay.png",
   "https://mail.jervix.com/assets/apparel-hero-edit.jpg":
     "/assets/apparel-hero-edit.jpg",
   "https://mail.jervix.com/assets/apparel-card-kurta.jpg":
