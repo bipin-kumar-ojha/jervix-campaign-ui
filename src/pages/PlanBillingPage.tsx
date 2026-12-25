@@ -23,12 +23,14 @@ import {
 } from "../services/authApi";
 import {
   createSubscriptionOrder,
+  DEFAULT_PRO_PRICING,
   formatPaymentAmount,
   formatPlanName,
   getPaymentHistory,
   reconcileOwnPayment,
   verifySubscriptionPayment,
   type PaymentHistoryRecord,
+  type PaymentPricingBreakdown,
 } from "../services/paymentsApi";
 import { loadRazorpayScript } from "../utils/loadRazorpay";
 import { USE_MOCK } from "../services/httpClient";
@@ -98,6 +100,9 @@ export default function PlanBillingPage() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [paying, setPaying] = useState(false);
+  const [checkoutPricing, setCheckoutPricing] = useState<PaymentPricingBreakdown>(
+    DEFAULT_PRO_PRICING
+  );
   const [verifying, setVerifying] = useState(false);
   const [reconciling, setReconciling] = useState(false);
   const [search, setSearch] = useState("");
@@ -316,6 +321,21 @@ export default function PlanBillingPage() {
 
     try {
       const order = await createSubscriptionOrder();
+      if (order.pricing) {
+        setCheckoutPricing(order.pricing);
+      } else {
+        const base = order.baseAmount ?? Math.max(0, order.amount - (order.gstAmount ?? 0));
+        const gst = order.gstAmount ?? 0;
+        setCheckoutPricing({
+          baseAmount: base,
+          baseAmountINR: base / 100,
+          gstRatePercent: order.gstRatePercent ?? (gst > 0 ? 18 : 0),
+          gstAmount: gst,
+          gstAmountINR: gst / 100,
+          totalAmount: order.amount,
+          totalAmountINR: order.amount / 100,
+        });
+      }
 
       if (USE_MOCK) {
         setVerifying(true);
@@ -337,8 +357,8 @@ export default function PlanBillingPage() {
         amount: order.amount,
         currency: order.currency,
         order_id: order.orderId,
-        name: "JervixMail",
-        description: "JervixMail Pro — ₹499/mo + 18% GST (₹588.82)",
+        name: "JervixMail by Jervix Technologies",
+        description: "JervixMail Pro — Monthly Membership",
         image: `${window.location.origin}/assets/jervixMail-logo.png`,
         prefill: {
           name: user.name,
@@ -508,21 +528,27 @@ export default function PlanBillingPage() {
               <>
                 <div className="bp-price-stack__amount">
                   <span className="bp-cur">₹</span>
-                  <strong>499</strong>
-                  <span className="bp-per">/mo + 18% GST</span>
+                  <strong>
+                    {Number.isInteger(checkoutPricing.baseAmount / 100)
+                      ? String(checkoutPricing.baseAmount / 100)
+                      : (checkoutPricing.baseAmount / 100).toFixed(2)}
+                  </strong>
+                  <span className="bp-per">/ month</span>
                 </div>
                 <div className="bp-price-breakdown">
                   <div>
-                    <span>Plan Price (Pro · 30 days)</span>
-                    <b>₹499.00</b>
+                    <span>Membership (30 days)</span>
+                    <b>{formatPaymentAmount(checkoutPricing.baseAmount)}</b>
                   </div>
-                  <div>
-                    <span>GST (18%)</span>
-                    <b>₹89.82</b>
-                  </div>
+                  {checkoutPricing.gstAmount > 0 && (
+                    <div>
+                      <span>GST ({checkoutPricing.gstRatePercent}%)</span>
+                      <b>{formatPaymentAmount(checkoutPricing.gstAmount)}</b>
+                    </div>
+                  )}
                   <div className="bp-price-breakdown__total">
                     <span>Total Payable</span>
-                    <b>₹588.82</b>
+                    <b>{formatPaymentAmount(checkoutPricing.totalAmount)}</b>
                   </div>
                 </div>
               </>
@@ -544,8 +570,8 @@ export default function PlanBillingPage() {
                     : paying
                       ? "Opening Checkout..."
                       : hasActive
-                        ? "Renew Plan — ₹588.82"
-                        : "Pay ₹588.82 (incl. 18% GST)"}
+                        ? `Renew Membership — ${formatPaymentAmount(checkoutPricing.totalAmount)}`
+                        : `Activate Workspace — ${formatPaymentAmount(checkoutPricing.totalAmount)}`}
                 </span>
               </button>
               {(!hasActive || pendingOrAuthPayment) && (
