@@ -544,6 +544,30 @@ function writeLocal<T>(key: string, value: T) {
 }
 
 const LOCAL_PREVIEW_ASSETS: Record<string, string> = {
+  "https://mail.jervix.com/assets/bag-hero-atelier.png":
+    "/assets/bag-hero-atelier.png",
+  "https://mail.jervix.com/assets/bag-prod-tote.png":
+    "/assets/bag-prod-tote.png",
+  "https://mail.jervix.com/assets/bag-prod-crossbody.png":
+    "/assets/bag-prod-crossbody.png",
+  "https://mail.jervix.com/assets/bag-prod-backpack.png":
+    "/assets/bag-prod-backpack.png",
+  "https://mail.jervix.com/assets/bag-prod-wallet.png":
+    "/assets/bag-prod-wallet.png",
+  "https://mail.jervix.com/assets/bag-banner-craft.png":
+    "/assets/bag-banner-craft.png",
+  "https://mail.jervix.com/assets/bag-heading-crest.png":
+    "/assets/bag-heading-crest.png",
+  "https://mail.jervix.com/assets/bag-divider.png":
+    "/assets/bag-divider.png",
+  "https://mail.jervix.com/assets/bag-icon-craft.png":
+    "/assets/bag-icon-craft.png",
+  "https://mail.jervix.com/assets/bag-icon-leather.png":
+    "/assets/bag-icon-leather.png",
+  "https://mail.jervix.com/assets/bag-icon-gift.png":
+    "/assets/bag-icon-gift.png",
+  "https://mail.jervix.com/assets/bag-icon-warranty.png":
+    "/assets/bag-icon-warranty.png",
   "https://mail.jervix.com/assets/ayur-hero-botanical.png":
     "/assets/ayur-hero-botanical.png",
   "https://mail.jervix.com/assets/ayur-prod-kumkumadi.png":
