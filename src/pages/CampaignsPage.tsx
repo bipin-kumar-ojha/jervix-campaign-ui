@@ -649,9 +649,11 @@ export default function CampaignsPage() {
                 ← Back to Send Email
               </button>
               {requestedTab === "templates" ? (
-                <Link to="/templates/new" className="vs-btn vs-btn--primary">
-                  <Plus size={15} /> Create Template
-                </Link>
+                isSuperAdmin && (
+                  <Link to="/templates/new" className="vs-btn vs-btn--primary">
+                    <Plus size={15} /> Create Template
+                  </Link>
+                )
               ) : (
                 <button
                   type="button"
@@ -719,17 +721,19 @@ export default function CampaignsPage() {
                         >
                           Preview
                         </button>
-                        <button
-                          type="button"
-                          className="vs-btn vs-btn--soft vs-btn--sm"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            navigate(`/templates/${encodeURIComponent(tpl.id)}/edit`);
-                          }}
-                        >
-                          Edit
-                        </button>
-                        {!tpl.isDefault && (
+                        {isSuperAdmin && (
+                          <button
+                            type="button"
+                            className="vs-btn vs-btn--soft vs-btn--sm"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              navigate(`/templates/${encodeURIComponent(tpl.id)}/edit`);
+                            }}
+                          >
+                            Edit
+                          </button>
+                        )}
+                        {isSuperAdmin && !tpl.isDefault && (
                           <button
                             type="button"
                             className="vs-btn vs-btn--quiet vs-btn--sm"
@@ -827,9 +831,11 @@ export default function CampaignsPage() {
             <Link to="/templates" className="vs-btn vs-btn--soft">
               All Templates
             </Link>
-            <Link to="/templates/new" className="vs-btn vs-btn--primary">
-              <Plus size={15} /> Create Design
-            </Link>
+            {isSuperAdmin && (
+              <Link to="/templates/new" className="vs-btn vs-btn--primary">
+                <Plus size={15} /> Create Design
+              </Link>
+            )}
             <button
               type="button"
               className="vs-btn vs-btn--soft vs-btn--icon"
@@ -926,11 +932,13 @@ export default function CampaignsPage() {
                   );
                 })}
 
-                <Link to="/templates/new" className="vs-tpl-new">
-                  <Plus size={22} />
-                  <strong>New Design</strong>
-                  <span>Upload or create HTML</span>
-                </Link>
+                {isSuperAdmin && (
+                  <Link to="/templates/new" className="vs-tpl-new">
+                    <Plus size={22} />
+                    <strong>New Design</strong>
+                    <span>Upload or create HTML</span>
+                  </Link>
+                )}
               </div>
             </section>
 
@@ -1406,17 +1414,20 @@ export default function CampaignsPage() {
                       <button
                         type="button"
                         className="vs-btn vs-btn--soft vs-btn--sm"
+                        style={isSuperAdmin ? undefined : { gridColumn: "1 / -1" }}
                         onClick={() => setShowTestModal(true)}
                       >
                         <Send size={13} /> Send Test
                       </button>
-                      <button
-                        type="button"
-                        className="vs-btn vs-btn--soft vs-btn--sm"
-                        onClick={() => setShowSaveModal(true)}
-                      >
-                        <Save size={13} /> Save Design
-                      </button>
+                      {isSuperAdmin && (
+                        <button
+                          type="button"
+                          className="vs-btn vs-btn--soft vs-btn--sm"
+                          onClick={() => setShowSaveModal(true)}
+                        >
+                          <Save size={13} /> Save Design
+                        </button>
+                      )}
                     </div>
 
                     <button
@@ -1495,20 +1506,22 @@ export default function CampaignsPage() {
                       >
                         <Smartphone size={14} /> Mobile
                       </button>
-                      <button
-                        type="button"
-                        className={`vs-tab${previewMode === "code" ? " is-active" : ""}`}
-                        onClick={() => setPreviewMode("code")}
-                      >
-                        <Code2 size={14} /> Edit HTML
-                      </button>
+                      {isSuperAdmin && (
+                        <button
+                          type="button"
+                          className={`vs-tab${previewMode === "code" ? " is-active" : ""}`}
+                          onClick={() => setPreviewMode("code")}
+                        >
+                          <Code2 size={14} /> Edit HTML
+                        </button>
+                      )}
                     </div>
                     <span style={{ fontSize: "0.75rem", color: "#64748b" }}>
                       Sample: <strong>{previewSample.businessName}</strong>
                     </span>
                   </div>
 
-                  {previewMode === "code" ? (
+                  {isSuperAdmin && previewMode === "code" ? (
                     <textarea
                       className="vs-code"
                       value={htmlContent}
@@ -1548,7 +1561,7 @@ export default function CampaignsPage() {
         )}
       </div>
 
-      {showSaveModal && (
+      {isSuperAdmin && showSaveModal && (
         <SaveTemplateModal
           initialName={campaignTitle || ""}
           subject={subject}

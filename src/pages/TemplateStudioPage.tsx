@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import { Check, Globe2, Loader2, Lock, Search, UserCheck, Users } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
+import {
+  getRegisteredUsers,
+  isProtectedSuperAdmin,
+  isSuperAdminAccount,
+  type AuthUser,
+} from "../services/authApi";
 import {
   applyPreviewMergeTags,
   getTemplateById,
@@ -9,20 +16,36 @@ import {
   STUDIO_PASS_HTML,
   updateTemplate,
 } from "../services/emailCampaignApi";
+import "../components/Campaigns/AssignTemplateModal.scss";
 
 const MERGE_TAGS = ["{{name}}", "{{business_name}}", "{{unsubscribe_url}}"] as const;
+
+function getInitials(name?: string, email?: string): string {
+  const src = (name || email || "U").trim();
+  const parts = src.split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  return src.slice(0, 2).toUpperCase();
+}
 
 export default function TemplateStudioPage() {
   const { id } = useParams<{ id?: string }>();
   const isEditing = Boolean(id);
   const { user } = useAuth();
+  const isSuperAdmin = isSuperAdminAccount(user);
   const navigate = useNavigate();
 
-  const [loading, setLoading] = useState(isEditing);
+  const [loading, setLoading] = useState(isEditing && isSuperAdmin);
   const [templateName, setTemplateName] = useState("");
   const [subject, setSubject] = useState("");
   const [htmlContent, setHtmlContent] = useState("");
   const [previewViewport, setPreviewViewport] = useState<"desktop" | "mobile">("desktop");
+
+  // Super Admin workspace assignment state
+  const [assignToAll, setAssignToAll] = useState(false);
+  const [assignedTo, setAssignedTo] = useState<string[]>([]);
+  const [users, setUsers] = useState<AuthUser[]>([]);
+  const [usersLoading, setUsersLoading] = useState(false);
+  const [userSearch, setUserSearch] = useState("");
 
   const [savingMode, setSavingMode] = useState<"stay" | "use" | null>(null);
   const [savedBanner, setSavedBanner] = useState<{ id: string; name: string } | null>(null);
@@ -46,7 +69,27 @@ export default function TemplateStudioPage() {
   };
 
   useEffect(() => {
-    if (!id) return;
+    if (!isSuperAdmin) return;
+    let active = true;
+    setUsersLoading(true);
+    getRegisteredUsers()
+      .then((res) => {
+        if (!active) return;
+        setUsers(res.users.filter((u) => !isProtectedSuperAdmin(u)));
+      })
+      .catch(() => {
+        if (active) setUsers([]);
+      })
+      .finally(() => {
+        if (active) setUsersLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isSuperAdmin]);
+
+  useEffect(() => {
+    if (!isSuperAdmin || !id) return;
     let active = true;
     setLoading(true);
     getTemplateById(id)
@@ -55,6 +98,8 @@ export default function TemplateStudioPage() {
         setTemplateName(tpl.name);
         setSubject(tpl.subject);
         setHtmlContent(tpl.htmlContent);
+        setAssignToAll(Boolean(tpl.assignToAll));
+        setAssignedTo(tpl.assignedTo || []);
       })
       .catch((err) => {
         if (!active) return;
@@ -68,7 +113,7 @@ export default function TemplateStudioPage() {
     return () => {
       active = false;
     };
-  }, [id]);
+  }, [id, isSuperAdmin]);
 
   const previewSample = useMemo(
     () => ({ name: "Rohan Verma", businessName: "FinScale Labs" }),
@@ -84,6 +129,28 @@ export default function TemplateStudioPage() {
     () => applyPreviewMergeTags(htmlContent, previewSample),
     [htmlContent, previewSample]
   );
+
+  const filteredUsers = useMemo(() => {
+    const q = userSearch.trim().toLowerCase();
+    if (!q) return users;
+    return users.filter(
+      (u) =>
+        u.name.toLowerCase().includes(q) ||
+        u.email.toLowerCase().includes(q) ||
+        (u.companyName || "").toLowerCase().includes(q)
+    );
+  }, [users, userSearch]);
+
+  const toggleUserAssignment = (userId: string) => {
+    setAssignedTo((prev) =>
+      prev.includes(userId) ? prev.filter((item) => item !== userId) : [...prev, userId]
+    );
+  };
+
+  const handleSelectVisibleUsers = () => {
+    const visibleIds = filteredUsers.map((u) => u.id);
+    setAssignedTo((prev) => Array.from(new Set([...prev, ...visibleIds])));
+  };
 
   const handleInsertMergeTag = useCallback(
     (tag: string) => {
@@ -167,18 +234,17 @@ export default function TemplateStudioPage() {
     setSavedBanner(null);
     setSavingMode(mode);
     try {
+      const payload = {
+        name: templateName.trim(),
+        subject: subject.trim(),
+        htmlContent,
+        assignedTo: assignToAll ? [] : assignedTo,
+        assignToAll,
+      };
       const saved =
         isEditing && id
-          ? await updateTemplate(id, {
-              name: templateName.trim(),
-              subject: subject.trim(),
-              htmlContent,
-            })
-          : await saveTemplate({
-              name: templateName.trim(),
-              subject: subject.trim(),
-              htmlContent,
-            });
+          ? await updateTemplate(id, payload)
+          : await saveTemplate(payload);
 
       if (mode === "use") {
         navigate(`/campaigns?templateId=${encodeURIComponent(saved.id)}`);
@@ -204,10 +270,72 @@ export default function TemplateStudioPage() {
     setTemplateName("");
     setSubject("");
     setHtmlContent("");
+    setAssignToAll(false);
+    setAssignedTo([]);
     setSavedBanner(null);
     setErrorBanner(null);
     if (isEditing) navigate("/templates/new");
   };
+
+  if (!isSuperAdmin) {
+    return (
+      <main className="ec-page">
+        <div className="ec-shell ec-body" style={{ paddingTop: "3.5rem" }}>
+          <section
+            className="ec-card"
+            style={{
+              maxWidth: 560,
+              margin: "0 auto",
+              textAlign: "center",
+              alignItems: "center",
+              padding: "2.75rem 2rem",
+              gap: "0.9rem",
+            }}
+          >
+            <span
+              style={{
+                width: 56,
+                height: 56,
+                borderRadius: 16,
+                background: "#f0fdfa",
+                border: "1px solid #99f6e4",
+                color: "#0d8a78",
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              <Lock size={24} />
+            </span>
+            <h1 style={{ margin: 0, fontSize: "1.35rem", color: "#0a2540" }}>
+              Templates are managed by Jervix
+            </h1>
+            <p
+              style={{
+                margin: 0,
+                fontSize: "0.92rem",
+                lineHeight: 1.6,
+                color: "#475569",
+                maxWidth: 440,
+              }}
+            >
+              Only the Jervix Super Admin can create or edit HTML email templates.
+              Any design prepared and assigned to your workspace is ready to preview
+              and launch inside your Template Library.
+            </p>
+            <div style={{ display: "flex", gap: "0.65rem", marginTop: "0.5rem", flexWrap: "wrap", justifyContent: "center" }}>
+              <Link to="/templates" className="ec-btn ec-btn--primary">
+                Open Template Library
+              </Link>
+              <Link to="/campaigns" className="ec-btn ec-btn--ghost">
+                Go to Campaign Studio
+              </Link>
+            </div>
+          </section>
+        </div>
+      </main>
+    );
+  }
 
   return (
     <main className="ec-page">
@@ -217,13 +345,13 @@ export default function TemplateStudioPage() {
             <div className="ec-hero__copy">
               <span className="ec-hero__pill">
                 <span className="ec-hero__dot" aria-hidden="true" />
-                Template Studio
+                Super Admin · Template Studio
               </span>
               <h1>
                 {isEditing ? "Edit" : "Create New"} <span>Email Template</span>
               </h1>
               <p>
-                Add custom HTML email template code, personalize with merge tags, inspect Desktop &amp; Mobile rendering live, and save directly into your campaign library.
+                Craft custom HTML email designs, preview Desktop &amp; Mobile layouts live, and assign each template to specific customer workspaces or everyone.
               </p>
             </div>
 
@@ -232,7 +360,7 @@ export default function TemplateStudioPage() {
                 ← Template Library
               </Link>
               <Link to="/campaigns" className="ec-hero-btn ec-hero-btn--primary">
-                Campaign Composer
+                Campaign Studio
               </Link>
             </div>
           </div>
@@ -250,7 +378,7 @@ export default function TemplateStudioPage() {
                   to={`/campaigns?templateId=${encodeURIComponent(savedBanner.id)}`}
                   className="ec-banner__link"
                 >
-                  Open in Campaign Composer →
+                  Open in Campaign Studio →
                 </Link>{" "}
                 or{" "}
                 <Link to="/templates" className="ec-banner__link">
@@ -350,7 +478,7 @@ export default function TemplateStudioPage() {
                     activeEditorRef.current = "subject";
                   }}
                   onChange={(e) => setSubject(e.target.value)}
-                  placeholder="e.g., {{name}}, unlock a free architecture review for {{business_name}}"
+                  placeholder="e.g., {{business_name}} — Exclusive campaign preview"
                   required
                 />
               </label>
@@ -390,7 +518,7 @@ export default function TemplateStudioPage() {
                   }}
                   onChange={(e) => setHtmlContent(e.target.value)}
                   placeholder={
-                    "Paste or write your complete HTML email template code here...\n\nExample:\n<!DOCTYPE html>\n<html>\n  <body>\n    <h1>Hello {{name}} from {{business_name}}</h1>\n  </body>\n</html>"
+                    "Paste or write your complete HTML email template code here...\n\nExample:\n<!DOCTYPE html>\n<html>\n  <body>\n    <h1>Hello {{business_name}} Team</h1>\n  </body>\n</html>"
                   }
                   spellCheck={false}
                   aria-label="HTML Template Code Editor"
@@ -428,7 +556,7 @@ export default function TemplateStudioPage() {
                   <div>
                     <span>From:</span>{" "}
                     <strong>
-                      {user?.defaultSenderName || user?.companyName || "Campaign Team"} &lt;
+                      {user?.defaultSenderName || user?.companyName || "Jervix Technologies"} &lt;
                       {user?.defaultSenderEmail || user?.email || "info@jervix.com"}&gt;
                     </strong>
                   </div>
@@ -457,18 +585,170 @@ export default function TemplateStudioPage() {
               </div>
             </div>
 
+            {/* Assign to Customer Workspaces */}
+            <section
+              style={{
+                borderTop: "1px solid #eef2f7",
+                paddingTop: "1.25rem",
+                display: "grid",
+                gap: "0.9rem",
+              }}
+              aria-label="Assign template to customer workspaces"
+            >
+              <div>
+                <span className="ec-step-kicker" style={{ display: "inline-flex", alignItems: "center", gap: "0.3rem" }}>
+                  <UserCheck size={13} /> Workspace Assignment
+                </span>
+                <h3 style={{ margin: "0.2rem 0 0", fontSize: "1.02rem", color: "#0a2540" }}>
+                  Who can see &amp; use this template?
+                </h3>
+              </div>
+
+              <div className="atm-mode-grid" role="radiogroup" aria-label="Assignment scope">
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={!assignToAll}
+                  className={`atm-mode-card${!assignToAll ? " is-active" : ""}`}
+                  onClick={() => setAssignToAll(false)}
+                >
+                  <span className="atm-mode-card__icon">
+                    <Users size={16} />
+                  </span>
+                  <div>
+                    <strong>Selected Users Only</strong>
+                    <span>Only the workspaces you pick below can see &amp; send this template.</span>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={assignToAll}
+                  className={`atm-mode-card${assignToAll ? " is-active" : ""}`}
+                  onClick={() => setAssignToAll(true)}
+                >
+                  <span className="atm-mode-card__icon">
+                    <Globe2 size={16} />
+                  </span>
+                  <div>
+                    <strong>All Users (Global)</strong>
+                    <span>Make this design available to every approved workspace automatically.</span>
+                  </div>
+                </button>
+              </div>
+
+              {!assignToAll && (
+                <div className="atm-picker">
+                  <div className="atm-picker__toolbar">
+                    <div className="atm-search">
+                      <Search size={14} />
+                      <input
+                        type="search"
+                        placeholder="Search user, company, or email..."
+                        value={userSearch}
+                        onChange={(e) => setUserSearch(e.target.value)}
+                      />
+                    </div>
+                    <div className="atm-picker__actions">
+                      <button
+                        type="button"
+                        className="atm-link-btn"
+                        onClick={handleSelectVisibleUsers}
+                        disabled={usersLoading || filteredUsers.length === 0}
+                      >
+                        Select Visible
+                      </button>
+                      <button
+                        type="button"
+                        className="atm-link-btn"
+                        onClick={() => setAssignedTo([])}
+                        disabled={assignedTo.length === 0}
+                      >
+                        Clear ({assignedTo.length})
+                      </button>
+                    </div>
+                  </div>
+
+                  {usersLoading ? (
+                    <div className="atm-state">
+                      <Loader2 size={18} className="atm-spin" />
+                      <span>Loading registered customer workspaces...</span>
+                    </div>
+                  ) : filteredUsers.length === 0 ? (
+                    <div className="atm-state">
+                      <span>
+                        {users.length === 0
+                          ? "No registered customer accounts yet. You can still save and assign later."
+                          : "No customer workspaces match your search."}
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="atm-user-list">
+                      {filteredUsers.map((u) => {
+                        const checked = assignedTo.includes(u.id);
+                        const approval = (u.approvalStatus || "approved").toLowerCase();
+                        return (
+                          <button
+                            key={u.id}
+                            type="button"
+                            className={`atm-user-row${checked ? " is-selected" : ""}`}
+                            onClick={() => toggleUserAssignment(u.id)}
+                          >
+                            <span className="atm-checkbox" aria-hidden="true">
+                              {checked && <Check size={12} strokeWidth={3} />}
+                            </span>
+                            <span className="atm-avatar">
+                              {getInitials(u.name, u.email)}
+                            </span>
+                            <span className="atm-user-meta">
+                              <strong>{u.companyName || u.name}</strong>
+                              <small>
+                                {u.name} · {u.email}
+                              </small>
+                            </span>
+                            <span
+                              className={`atm-pill${
+                                approval === "approved"
+                                  ? " is-ok"
+                                  : approval === "rejected"
+                                    ? " is-danger"
+                                    : " is-warn"
+                              }`}
+                            >
+                              {approval === "approved"
+                                ? u.hasActiveSubscription
+                                  ? "Pro Active"
+                                  : "Approved"
+                                : approval.charAt(0).toUpperCase() + approval.slice(1)}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+            </section>
+
             <div className="ec-action-bar">
               <div className="ec-action-bar__summary">
                 {errorBanner ? (
                   <span style={{ color: "#b91c1c", fontWeight: 700 }}>{errorBanner}</span>
                 ) : savedBanner ? (
                   <span style={{ color: "#047857", fontWeight: 700 }}>
-                    Saved &ldquo;{savedBanner.name}&rdquo; to Saved Templates!
+                    Saved &ldquo;{savedBanner.name}&rdquo; cleanly!
                   </span>
                 ) : (
                   <>
-                    <span>Target Library:</span>
-                    <strong>Saved Templates</strong>
+                    <span>Visibility:</span>
+                    <strong>
+                      {assignToAll
+                        ? "All Customer Workspaces"
+                        : assignedTo.length === 0
+                          ? "Unassigned (Super Admin only)"
+                          : `${assignedTo.length} ${assignedTo.length === 1 ? "Workspace" : "Workspaces"}`}
+                    </strong>
                   </>
                 )}
               </div>

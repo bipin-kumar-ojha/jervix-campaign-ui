@@ -5,11 +5,16 @@ import {
   Copy,
   Eye,
   FileCode2,
+  Globe2,
   Pencil,
   Plus,
   Send,
   Trash2,
+  UserPlus,
+  Users,
 } from "lucide-react";
+import { useAuth } from "../context/AuthContext";
+import { isSuperAdminAccount } from "../services/authApi";
 import {
   applyPreviewMergeTags,
   deleteTemplate,
@@ -18,10 +23,11 @@ import {
   type EmailTemplate,
 } from "../services/emailCampaignApi";
 import { TemplatePreviewModal } from "../components/Campaigns/CampaignModals";
+import AssignTemplateModal from "../components/Campaigns/AssignTemplateModal";
 import { formatShortDate } from "../utils/csvParser";
 import "./TemplatesLibraryPage.scss";
 
-type FilterMode = "all" | "custom" | "default";
+type FilterMode = "all" | "assigned" | "unassigned" | "default";
 
 const SAMPLE_PREVIEW_RECIPIENT = {
   name: "Rohan Verma",
@@ -44,13 +50,34 @@ function formatKbSize(html: string): string {
   return `${(bytes / 1024).toFixed(1)} KB`;
 }
 
+function getAssignmentMeta(tpl: EmailTemplate): {
+  label: string;
+  tone: "global" | "assigned" | "unassigned";
+} {
+  if (tpl.isDefault || tpl.assignToAll) {
+    return { label: "All Users", tone: "global" };
+  }
+  const count = tpl.assignedTo?.length || 0;
+  if (count > 0) {
+    return {
+      label: `${count} ${count === 1 ? "User" : "Users"}`,
+      tone: "assigned",
+    };
+  }
+  return { label: "Unassigned", tone: "unassigned" };
+}
+
 export default function TemplatesLibraryPage() {
+  const { user } = useAuth();
+  const isSuperAdmin = isSuperAdminAccount(user);
   const navigate = useNavigate();
+
   const [templates, setTemplates] = useState<EmailTemplate[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [filterMode, setFilterMode] = useState<FilterMode>("all");
   const [previewing, setPreviewing] = useState<EmailTemplate | null>(null);
+  const [assigning, setAssigning] = useState<EmailTemplate | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -75,12 +102,16 @@ export default function TemplatesLibraryPage() {
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return templates.filter((tpl) => {
-      const matchesMode =
-        filterMode === "all"
-          ? true
-          : filterMode === "default"
-            ? Boolean(tpl.isDefault)
-            : !tpl.isDefault;
+      let matchesMode = true;
+      if (filterMode === "default") {
+        matchesMode = Boolean(tpl.isDefault);
+      } else if (filterMode === "assigned") {
+        matchesMode = Boolean(tpl.assignToAll) || (tpl.assignedTo?.length || 0) > 0;
+      } else if (filterMode === "unassigned") {
+        matchesMode =
+          !tpl.isDefault && !tpl.assignToAll && (tpl.assignedTo?.length || 0) === 0;
+      }
+
       const matchesSearch =
         !q ||
         tpl.name.toLowerCase().includes(q) ||
@@ -90,6 +121,7 @@ export default function TemplatesLibraryPage() {
   }, [templates, search, filterMode]);
 
   const handleDelete = async (tpl: EmailTemplate) => {
+    if (!isSuperAdmin) return;
     setDeletingId(tpl.id);
     try {
       await deleteTemplate(tpl.id);
@@ -103,14 +135,17 @@ export default function TemplatesLibraryPage() {
   };
 
   const handleDuplicate = async (tpl: EmailTemplate) => {
+    if (!isSuperAdmin) return;
     try {
       const copy = await saveTemplate({
         name: `${tpl.name} (Copy)`,
         subject: tpl.subject,
         htmlContent: tpl.htmlContent,
+        assignedTo: [],
+        assignToAll: false,
       });
       setTemplates((prev) => [copy, ...prev]);
-      setToast(`Duplicated "${tpl.name}".`);
+      setToast(`Duplicated "${tpl.name}" (unassigned draft).`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not duplicate template.");
     }
@@ -120,6 +155,28 @@ export default function TemplatesLibraryPage() {
     navigate(`/campaigns?templateId=${encodeURIComponent(tpl.id)}`);
   };
 
+  const handleAssignmentSaved = (updated: EmailTemplate) => {
+    setTemplates((prev) =>
+      prev.map((item) => (item.id === updated.id ? { ...item, ...updated } : item))
+    );
+    const meta = getAssignmentMeta(updated);
+    setAssigning(null);
+    setToast(`Updated access for "${updated.name}" (${meta.label}).`);
+  };
+
+  const filterTabs: Array<{ id: FilterMode; label: string }> = isSuperAdmin
+    ? [
+        { id: "all", label: "All" },
+        { id: "assigned", label: "Assigned" },
+        { id: "unassigned", label: "Unassigned" },
+        { id: "default", label: "Default" },
+      ]
+    : [
+        { id: "all", label: "All" },
+        { id: "assigned", label: "Assigned" },
+        { id: "default", label: "Default" },
+      ];
+
   return (
     <main className="ec-page">
       <section className="ec-hero">
@@ -128,13 +185,15 @@ export default function TemplatesLibraryPage() {
             <div className="ec-hero__copy">
               <span className="ec-hero__pill">
                 <span className="ec-hero__dot" />
-                Template Gallery
+                {isSuperAdmin ? "Template Management" : "Template Gallery"}
               </span>
               <h1>
                 Email <span>Templates</span>
               </h1>
               <p>
-                Browse live visual previews of every saved email design, inspect Desktop &amp; Mobile layouts, edit HTML, or launch a campaign in one click.
+                {isSuperAdmin
+                  ? "Create bespoke HTML templates, preview Desktop & Mobile layouts, and assign each design to specific customer workspaces or everyone."
+                  : "Browse responsive email designs thoughtfully prepared and assigned to your workspace by Team Jervix Technologies."}
               </p>
             </div>
             <div className="ec-hero__actions">
@@ -146,9 +205,11 @@ export default function TemplatesLibraryPage() {
               >
                 {loading ? "Refreshing..." : "Refresh"}
               </button>
-              <Link to="/templates/new" className="ec-hero-btn ec-hero-btn--primary">
-                + Create Template
-              </Link>
+              {isSuperAdmin && (
+                <Link to="/templates/new" className="ec-hero-btn ec-hero-btn--primary">
+                  + Create Template
+                </Link>
+              )}
             </div>
           </div>
         </div>
@@ -176,13 +237,7 @@ export default function TemplatesLibraryPage() {
           <div className="tpl-toolbar">
             <div className="tpl-toolbar__left">
               <div className="ec-mode-pills" role="tablist" aria-label="Filter templates">
-                {(
-                  [
-                    { id: "all", label: "All" },
-                    { id: "custom", label: "Saved" },
-                    { id: "default", label: "Default" },
-                  ] as const
-                ).map((tab) => (
+                {filterTabs.map((tab) => (
                   <button
                     key={tab.id}
                     type="button"
@@ -215,16 +270,27 @@ export default function TemplatesLibraryPage() {
             <div className="ec-loading">Loading visual template previews...</div>
           ) : filtered.length === 0 ? (
             <div className="ec-preview-empty">
-              <strong>No matching email templates</strong>
-              <p>Create a custom HTML email design or clear your search filter.</p>
-              <Link to="/templates/new" className="ec-btn ec-btn--primary">
-                + Create New Template
-              </Link>
+              <strong>
+                {isSuperAdmin
+                  ? "No matching email templates"
+                  : "No templates assigned yet"}
+              </strong>
+              <p>
+                {isSuperAdmin
+                  ? "Create a custom HTML email design or clear your search filter."
+                  : "Once Team Jervix Technologies assigns a custom email design to your workspace, it will appear right here."}
+              </p>
+              {isSuperAdmin && (
+                <Link to="/templates/new" className="ec-btn ec-btn--primary">
+                  + Create New Template
+                </Link>
+              )}
             </div>
           ) : (
             <div className="tpl-gallery">
               {filtered.map((tpl) => {
                 const mergeTags = detectMergeTags(tpl);
+                const assignment = getAssignmentMeta(tpl);
                 const renderedThumb = applyPreviewMergeTags(
                   tpl.htmlContent,
                   SAMPLE_PREVIEW_RECIPIENT
@@ -251,8 +317,22 @@ export default function TemplatesLibraryPage() {
                           tpl.isDefault ? " tpl-card__badge--default" : ""
                         }`}
                       >
-                        {tpl.isDefault ? "Default" : "Custom"}
+                        {tpl.isDefault ? "Default" : isSuperAdmin ? "Custom" : "Assigned"}
                       </span>
+
+                      {isSuperAdmin && (
+                        <span
+                          className={`tpl-card__assign-badge is-${assignment.tone}`}
+                          title="Template assignment scope"
+                        >
+                          {assignment.tone === "global" ? (
+                            <Globe2 size={11} />
+                          ) : (
+                            <Users size={11} />
+                          )}
+                          <span>{assignment.label}</span>
+                        </span>
+                      )}
 
                       <div className="tpl-card__browser">
                         <div className="tpl-card__chrome" aria-hidden="true">
@@ -348,35 +428,51 @@ export default function TemplatesLibraryPage() {
                         >
                           <Eye size={14} />
                         </button>
-                        <button
-                          type="button"
-                          className="tpl-icon-btn"
-                          title="Edit template"
-                          aria-label={`Edit ${tpl.name}`}
-                          onClick={() => navigate(`/templates/${encodeURIComponent(tpl.id)}/edit`)}
-                        >
-                          <Pencil size={14} />
-                        </button>
-                        <button
-                          type="button"
-                          className="tpl-icon-btn"
-                          title="Duplicate template"
-                          aria-label={`Duplicate ${tpl.name}`}
-                          onClick={() => void handleDuplicate(tpl)}
-                        >
-                          <Copy size={14} />
-                        </button>
-                        {!tpl.isDefault && (
-                          <button
-                            type="button"
-                            className="tpl-icon-btn tpl-icon-btn--danger"
-                            title="Delete template"
-                            aria-label={`Delete ${tpl.name}`}
-                            disabled={deletingId === tpl.id}
-                            onClick={() => void handleDelete(tpl)}
-                          >
-                            <Trash2 size={14} />
-                          </button>
+
+                        {isSuperAdmin && (
+                          <>
+                            <button
+                              type="button"
+                              className="tpl-icon-btn tpl-icon-btn--teal"
+                              title="Assign to users"
+                              aria-label={`Assign ${tpl.name} to users`}
+                              onClick={() => setAssigning(tpl)}
+                            >
+                              <UserPlus size={14} />
+                            </button>
+                            <button
+                              type="button"
+                              className="tpl-icon-btn"
+                              title="Edit template"
+                              aria-label={`Edit ${tpl.name}`}
+                              onClick={() =>
+                                navigate(`/templates/${encodeURIComponent(tpl.id)}/edit`)
+                              }
+                            >
+                              <Pencil size={14} />
+                            </button>
+                            <button
+                              type="button"
+                              className="tpl-icon-btn"
+                              title="Duplicate template"
+                              aria-label={`Duplicate ${tpl.name}`}
+                              onClick={() => void handleDuplicate(tpl)}
+                            >
+                              <Copy size={14} />
+                            </button>
+                            {!tpl.isDefault && (
+                              <button
+                                type="button"
+                                className="tpl-icon-btn tpl-icon-btn--danger"
+                                title="Delete template"
+                                aria-label={`Delete ${tpl.name}`}
+                                disabled={deletingId === tpl.id}
+                                onClick={() => void handleDelete(tpl)}
+                              >
+                                <Trash2 size={14} />
+                              </button>
+                            )}
+                          </>
                         )}
                       </div>
                     </div>
@@ -384,16 +480,17 @@ export default function TemplatesLibraryPage() {
                 );
               })}
 
-              {/* Add New Template Gallery Card */}
-              <Link to="/templates/new" className="tpl-create-card">
-                <span className="tpl-create-card__icon">
-                  <Plus size={24} />
-                </span>
-                <strong>Create New Template</strong>
-                <p>
-                  Upload an HTML design or build a custom responsive email layout from scratch.
-                </p>
-              </Link>
+              {isSuperAdmin && (
+                <Link to="/templates/new" className="tpl-create-card">
+                  <span className="tpl-create-card__icon">
+                    <Plus size={24} />
+                  </span>
+                  <strong>Create New Template</strong>
+                  <p>
+                    Upload an HTML design, build from scratch, and assign it to any customer workspace.
+                  </p>
+                </Link>
+              )}
             </div>
           )}
         </section>
@@ -404,9 +501,19 @@ export default function TemplatesLibraryPage() {
           template={previewing}
           onClose={() => setPreviewing(null)}
           onLoadTemplate={handleLoadIntoComposer}
-          onEditTemplate={(tpl) =>
-            navigate(`/templates/${encodeURIComponent(tpl.id)}/edit`)
+          onEditTemplate={
+            isSuperAdmin
+              ? (tpl) => navigate(`/templates/${encodeURIComponent(tpl.id)}/edit`)
+              : undefined
           }
+        />
+      )}
+
+      {isSuperAdmin && assigning && (
+        <AssignTemplateModal
+          template={assigning}
+          onClose={() => setAssigning(null)}
+          onSaved={handleAssignmentSaved}
         />
       )}
     </main>

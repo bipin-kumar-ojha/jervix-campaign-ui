@@ -137,6 +137,13 @@ export interface UpdateLeadPayload {
   category?: string;
 }
 
+export interface AssignedTemplateUser {
+  id: string;
+  name?: string;
+  email?: string;
+  companyName?: string;
+}
+
 export interface EmailTemplate {
   id: string;
   name: string;
@@ -144,12 +151,23 @@ export interface EmailTemplate {
   htmlContent: string;
   updatedAt: string;
   isDefault?: boolean;
+  assignedTo?: string[];
+  assignedUsers?: AssignedTemplateUser[];
+  assignToAll?: boolean;
+  createdBy?: string;
 }
 
 export interface SaveTemplatePayload {
   name: string;
   subject: string;
   htmlContent: string;
+  assignedTo?: string[];
+  assignToAll?: boolean;
+}
+
+export interface AssignTemplatePayload {
+  assignedTo: string[];
+  assignToAll?: boolean;
 }
 
 export interface SendTestEmailPayload {
@@ -1295,11 +1313,69 @@ function normalizeGroup(raw: unknown, idx: number): ContactGroup | null {
   };
 }
 
+function normalizeAssignedUsers(raw: unknown): {
+  assignedTo: string[];
+  assignedUsers: AssignedTemplateUser[];
+} {
+  const assignedTo: string[] = [];
+  const assignedUsers: AssignedTemplateUser[] = [];
+  const seen = new Set<string>();
+
+  if (!Array.isArray(raw)) {
+    return { assignedTo, assignedUsers };
+  }
+
+  for (const item of raw) {
+    if (typeof item === "string" && item.trim()) {
+      const id = item.trim();
+      if (!seen.has(id)) {
+        seen.add(id);
+        assignedTo.push(id);
+      }
+      continue;
+    }
+    if (item && typeof item === "object" && !Array.isArray(item)) {
+      const u = item as Record<string, unknown>;
+      const id = pickString(u, ["_id", "id"]);
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      assignedTo.push(id);
+      assignedUsers.push({
+        id,
+        name: pickString(u, ["name"]) || undefined,
+        email: pickString(u, ["email"]) || undefined,
+        companyName: pickString(u, ["companyName", "company"]) || undefined,
+      });
+    }
+  }
+
+  return { assignedTo, assignedUsers };
+}
+
 function normalizeTemplate(raw: unknown, idx: number): EmailTemplate | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const obj = raw as Record<string, unknown>;
   const name = pickString(obj, ["name"]);
   if (!name) return null;
+
+  const fromAssignedTo = normalizeAssignedUsers(obj.assignedTo);
+  const fromAssignedUsers = normalizeAssignedUsers(obj.assignedUsers);
+  const assignedTo =
+    fromAssignedTo.assignedTo.length > 0
+      ? fromAssignedTo.assignedTo
+      : fromAssignedUsers.assignedTo;
+  const assignedUsers =
+    fromAssignedUsers.assignedUsers.length > 0
+      ? fromAssignedUsers.assignedUsers
+      : fromAssignedTo.assignedUsers;
+
+  const createdByRaw = obj.createdBy;
+  const createdBy =
+    typeof createdByRaw === "string"
+      ? createdByRaw
+      : createdByRaw && typeof createdByRaw === "object" && !Array.isArray(createdByRaw)
+        ? pickString(createdByRaw as Record<string, unknown>, ["_id", "id"]) || undefined
+        : undefined;
 
   return {
     id: pickString(obj, ["_id", "id"], `tpl-${idx}`),
@@ -1308,6 +1384,10 @@ function normalizeTemplate(raw: unknown, idx: number): EmailTemplate | null {
     htmlContent: typeof obj.htmlContent === "string" ? obj.htmlContent : "",
     updatedAt: pickString(obj, ["updatedAt", "createdAt"], new Date().toISOString()),
     isDefault: Boolean(obj.isDefault),
+    assignedTo,
+    assignedUsers,
+    assignToAll: Boolean(obj.assignToAll),
+    createdBy,
   };
 }
 
@@ -2205,6 +2285,8 @@ export async function saveTemplate(payload: SaveTemplatePayload): Promise<EmailT
       name: payload.name.trim(),
       subject: payload.subject.trim(),
       htmlContent: payload.htmlContent,
+      assignedTo: payload.assignToAll ? [] : payload.assignedTo || [],
+      assignToAll: Boolean(payload.assignToAll),
       updatedAt: new Date().toISOString(),
     };
     writeLocal(TEMPLATES_STORAGE_KEY, [newTemplate, ...existing]);
@@ -2237,6 +2319,14 @@ export async function updateTemplate(
           name: payload.name.trim(),
           subject: payload.subject.trim(),
           htmlContent: payload.htmlContent,
+          assignedTo:
+            payload.assignToAll === true
+              ? []
+              : payload.assignedTo !== undefined
+                ? payload.assignedTo
+                : tpl.assignedTo || [],
+          assignToAll:
+            payload.assignToAll !== undefined ? payload.assignToAll : Boolean(tpl.assignToAll),
           updatedAt: new Date().toISOString(),
         };
         return updated;
@@ -2257,6 +2347,68 @@ export async function updateTemplate(
     throw new Error("Server returned an unexpected template format.");
   }
   return normalized;
+}
+
+export async function assignTemplateUsers(
+  id: string,
+  payload: AssignTemplatePayload
+): Promise<EmailTemplate> {
+  const cleanAssigned = Array.from(
+    new Set((payload.assignedTo || []).map((v) => v.trim()).filter(Boolean))
+  );
+  const body = {
+    assignedTo: payload.assignToAll ? [] : cleanAssigned,
+    assignToAll: Boolean(payload.assignToAll),
+  };
+
+  if (USE_MOCK) {
+    await waitMock(220);
+    const existing = readLocal<EmailTemplate[]>(TEMPLATES_STORAGE_KEY, DEFAULT_TEMPLATES);
+    let updated: EmailTemplate | null = null;
+    const nextList = existing.map((tpl) => {
+      if (tpl.id === id) {
+        updated = {
+          ...tpl,
+          assignedTo: body.assignedTo,
+          assignToAll: body.assignToAll,
+          updatedAt: new Date().toISOString(),
+        };
+        return updated;
+      }
+      return tpl;
+    });
+    if (!updated) throw new Error("Template not found.");
+    writeLocal(TEMPLATES_STORAGE_KEY, nextList);
+    return updated;
+  }
+
+  try {
+    const data = await requestWithPrefixFallback(
+      `/templates/${encodeURIComponent(id)}/assign`,
+      {
+        method: "PUT",
+        body: JSON.stringify(body),
+      }
+    );
+    const normalized = normalizeTemplate(extractObject(data), 0);
+    if (normalized) return normalized;
+  } catch (err) {
+    const status = (err as { status?: number })?.status;
+    if (status !== 404 && status !== 405) {
+      throw err;
+    }
+    const fallbackData = await requestWithPrefixFallback(
+      `/templates/${encodeURIComponent(id)}`,
+      {
+        method: "PUT",
+        body: JSON.stringify(body),
+      }
+    );
+    const normalized = normalizeTemplate(extractObject(fallbackData), 0);
+    if (normalized) return normalized;
+  }
+
+  throw new Error("Could not update template assignment.");
 }
 
 export async function deleteTemplate(id: string): Promise<void> {

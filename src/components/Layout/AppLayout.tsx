@@ -171,14 +171,16 @@ export default function AppLayout() {
             <Send size={17} />
             <span>Campaign Studio</span>
           </NavLink>
-          <NavLink
-            to="/templates/new"
-            className={({ isActive }) => `app-nav__link${isActive ? " is-active" : ""}`}
-            onClick={closeSidebar}
-          >
-            <MailPlus size={17} />
-            <span>Create Template</span>
-          </NavLink>
+          {user?.isSuperAdmin === true && (
+            <NavLink
+              to="/templates/new"
+              className={({ isActive }) => `app-nav__link${isActive ? " is-active" : ""}`}
+              onClick={closeSidebar}
+            >
+              <MailPlus size={17} />
+              <span>Create Template</span>
+            </NavLink>
+          )}
           <NavLink
             to="/templates"
             end

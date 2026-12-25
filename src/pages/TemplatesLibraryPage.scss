@@ -103,6 +103,39 @@
   }
 }
 
+.tpl-card__assign-badge {
+  align-items: center;
+  backdrop-filter: blur(8px);
+  border-radius: 999px;
+  display: inline-flex;
+  font-size: 0.64rem;
+  font-weight: 800;
+  gap: 0.26rem;
+  padding: 0.22rem 0.58rem;
+  position: absolute;
+  right: 14px;
+  top: 12px;
+  z-index: 4;
+
+  &.is-global {
+    background: rgba(236, 253, 245, 0.96);
+    border: 1px solid #6ee7b7;
+    color: #047857;
+  }
+
+  &.is-assigned {
+    background: rgba(239, 246, 255, 0.96);
+    border: 1px solid #93c5fd;
+    color: #1d4ed8;
+  }
+
+  &.is-unassigned {
+    background: rgba(255, 251, 235, 0.96);
+    border: 1px solid #fcd34d;
+    color: #b45309;
+  }
+}
+
 .tpl-card__browser {
   background: #ffffff;
   border: 1px solid #dbe2ec;
@@ -346,6 +379,18 @@
     background: #ffffff;
     border-color: #94a3b8;
     color: #0f172a;
+  }
+
+  &--teal {
+    background: #f0fdfa;
+    border-color: #99f6e4;
+    color: #0f766e;
+
+    &:hover:not(:disabled) {
+      background: #ccfbf1;
+      border-color: #2dd4bf;
+      color: #0d6e65;
+    }
   }
 
   &--danger:hover:not(:disabled) {

@@ -931,11 +931,15 @@ export default function DashboardPage() {
               <CalendarClock size={14} />
               <span>Follow-Ups</span>
             </Link>
-            <span className="dash-dock-sep" aria-hidden="true" />
-            <Link to="/templates/new" className="dash-action-btn dash-action-btn--ghost">
-              <FileCode2 size={14} />
-              <span>New Template</span>
-            </Link>
+            {isSuperAdmin && (
+              <>
+                <span className="dash-dock-sep" aria-hidden="true" />
+                <Link to="/templates/new" className="dash-action-btn dash-action-btn--ghost">
+                  <FileCode2 size={14} />
+                  <span>New Template</span>
+                </Link>
+              </>
+            )}
           </div>
 
           <Link to="/campaigns?tab=compose" className="dash-action-btn dash-action-btn--primary">
@@ -1638,8 +1642,12 @@ export default function DashboardPage() {
                   <FileCode2 size={16} />
                 </span>
                 <div className="dash-empty-box__text">
-                  <strong>No saved templates</strong>
-                  <span>Create an HTML template in Template Studio.</span>
+                  <strong>No templates yet</strong>
+                  <span>
+                    {isSuperAdmin
+                      ? "Create an HTML template in Template Studio."
+                      : "Templates assigned to your workspace by Jervix will appear here."}
+                  </span>
                 </div>
               </div>
             ) : (
