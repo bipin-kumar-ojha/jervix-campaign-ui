@@ -7,6 +7,7 @@ import {
   ChevronRight,
   Clock,
   Copy,
+  FileText,
   History,
   IndianRupee,
   Lock,
@@ -30,6 +31,11 @@ import {
   type PaymentAuditEvent,
 } from "../services/paymentsApi";
 import { formatShortDate } from "../utils/csvParser";
+import GstInvoiceModal from "../components/Billing/GstInvoiceModal";
+import {
+  isInvoiceEligibleStatus,
+  type GstInvoiceData,
+} from "../utils/gstInvoice";
 import "./AdminPaymentsPage.scss";
 
 const STATUS_OPTIONS: Array<{ value: AdminPaymentStatusFilter; label: string }> = [
@@ -286,6 +292,7 @@ export default function AdminPaymentsPage() {
 
   // Timeline Drawer state
   const [activeRow, setActiveRow] = useState<AdminPaymentRow | null>(null);
+  const [activeInvoice, setActiveInvoice] = useState<GstInvoiceData | null>(null);
   const [timelineEvents, setTimelineEvents] = useState<PaymentAuditEvent[]>([]);
   const [timelineLoading, setTimelineLoading] = useState(false);
   const [timelineError, setTimelineError] = useState<string | null>(null);
@@ -803,6 +810,36 @@ export default function AdminPaymentsPage() {
 
                       <td style={{ textAlign: "right" }}>
                         <div className="ap-row-actions">
+                          {isInvoiceEligibleStatus(row.status) && (
+                            <button
+                              type="button"
+                              className="ap-btn ap-btn--ghost ap-btn--xs"
+                              onClick={() =>
+                                setActiveInvoice({
+                                  orderId: row.orderId,
+                                  paymentId: row.paymentId,
+                                  plan: row.plan,
+                                  status: row.status,
+                                  method: row.method,
+                                  paidAt: row.paidAt,
+                                  createdAt: row.createdAt,
+                                  planStartedAt: row.planStartedAt,
+                                  planValidTill: row.planValidTill,
+                                  amountPaise: row.amount,
+                                  baseAmountPaise: row.baseAmount,
+                                  gstRatePercent: row.gstRatePercent,
+                                  gstAmountPaise: row.gstAmount,
+                                  currency: row.currency,
+                                  customerName: row.user?.name || "Customer",
+                                  customerCompany: row.user?.companyName,
+                                  customerEmail: row.user?.email || row.userId || "—",
+                                })
+                              }
+                            >
+                              <FileText size={12} />
+                              <span>Invoice</span>
+                            </button>
+                          )}
                           <button
                             type="button"
                             className="ap-btn ap-btn--ghost ap-btn--xs"
@@ -869,6 +906,13 @@ export default function AdminPaymentsPage() {
           reconciling={reconcilingOrderId === activeRow.orderId}
           onReconcile={() => void handleReconcile(activeRow)}
           onClose={() => setActiveRow(null)}
+        />
+      )}
+
+      {activeInvoice && (
+        <GstInvoiceModal
+          invoice={activeInvoice}
+          onClose={() => setActiveInvoice(null)}
         />
       )}
     </main>

@@ -6,6 +6,7 @@ import {
   CalendarClock,
   CheckCircle2,
   CreditCard,
+  FileText,
   LogOut,
   Receipt,
   RefreshCw,
@@ -29,6 +30,11 @@ import {
 } from "../../services/paymentsApi";
 import { loadRazorpayScript } from "../../utils/loadRazorpay";
 import { USE_MOCK } from "../../services/httpClient";
+import GstInvoiceModal from "../../components/Billing/GstInvoiceModal";
+import {
+  isInvoiceEligibleStatus,
+  type GstInvoiceData,
+} from "../../utils/gstInvoice";
 import "./BillingPage.scss";
 
 interface BillingLocationState {
@@ -70,6 +76,7 @@ export default function BillingPage() {
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [payments, setPayments] = useState<PaymentHistoryRecord[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
+  const [activeInvoice, setActiveInvoice] = useState<GstInvoiceData | null>(null);
 
   useEffect(() => {
     if (state?.notice) {
@@ -539,6 +546,7 @@ export default function BillingPage() {
                       <th>Amount</th>
                       <th>Status</th>
                       <th>Order / Payment ID</th>
+                      <th style={{ textAlign: "right" }}>Invoice</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -586,6 +594,41 @@ export default function BillingPage() {
                           <td>
                             <code>{pay.paymentId || pay.orderId}</code>
                           </td>
+                          <td style={{ textAlign: "right" }}>
+                            {isInvoiceEligibleStatus(pay.status) ? (
+                              <button
+                                type="button"
+                                className="bill-logout-btn"
+                                style={{ padding: "0.3rem 0.62rem", fontSize: "0.73rem" }}
+                                onClick={() =>
+                                  setActiveInvoice({
+                                    orderId: pay.orderId,
+                                    paymentId: pay.paymentId,
+                                    plan: pay.plan,
+                                    status: pay.status,
+                                    method: pay.method,
+                                    paidAt: pay.paidAt,
+                                    createdAt: pay.createdAt,
+                                    planStartedAt: pay.planStartedAt,
+                                    planValidTill: pay.planValidTill,
+                                    amountPaise: pay.amountPaise,
+                                    baseAmountPaise: pay.baseAmount,
+                                    gstRatePercent: pay.gstRatePercent,
+                                    gstAmountPaise: pay.gstAmount,
+                                    currency: pay.currency,
+                                    customerName: user.name,
+                                    customerCompany: user.companyName,
+                                    customerEmail: user.email,
+                                  })
+                                }
+                              >
+                                <FileText size={13} />
+                                <span>Invoice</span>
+                              </button>
+                            ) : (
+                              <span style={{ color: "#94a3b8", fontSize: "0.74rem" }}>—</span>
+                            )}
+                          </td>
                         </tr>
                       );
                     })}
@@ -596,6 +639,13 @@ export default function BillingPage() {
           </div>
         )}
       </section>
+
+      {activeInvoice && (
+        <GstInvoiceModal
+          invoice={activeInvoice}
+          onClose={() => setActiveInvoice(null)}
+        />
+      )}
     </main>
   );
 }

@@ -133,16 +133,16 @@ export default function AppLayout() {
             <CalendarClock size={17} />
             <span>Client Follow-Ups</span>
           </NavLink>
-          <NavLink
-            to="/users"
-            className={({ isActive }) => `app-nav__link${isActive ? " is-active" : ""}`}
-            onClick={closeSidebar}
-          >
-            <ShieldCheck size={17} />
-            <span>Registered Users</span>
-          </NavLink>
           {user?.isSuperAdmin === true && (
             <>
+              <NavLink
+                to="/users"
+                className={({ isActive }) => `app-nav__link${isActive ? " is-active" : ""}`}
+                onClick={closeSidebar}
+              >
+                <ShieldCheck size={17} />
+                <span>Registered Users</span>
+              </NavLink>
               <NavLink
                 to="/admin/payments"
                 className={({ isActive }) => `app-nav__link${isActive ? " is-active" : ""}`}

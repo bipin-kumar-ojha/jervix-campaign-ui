@@ -8,6 +8,7 @@ import {
   Copy,
   CreditCard,
   Download,
+  FileText,
   Mail,
   Receipt,
   RefreshCw,
@@ -31,6 +32,11 @@ import {
 } from "../services/paymentsApi";
 import { loadRazorpayScript } from "../utils/loadRazorpay";
 import { USE_MOCK } from "../services/httpClient";
+import GstInvoiceModal from "../components/Billing/GstInvoiceModal";
+import {
+  isInvoiceEligibleStatus,
+  type GstInvoiceData,
+} from "../utils/gstInvoice";
 import "./PlanBillingPage.scss";
 
 type PaymentFilter = "all" | "paid" | "pending" | "failed";
@@ -97,6 +103,7 @@ export default function PlanBillingPage() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<PaymentFilter>("all");
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [activeInvoice, setActiveInvoice] = useState<GstInvoiceData | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -186,6 +193,29 @@ export default function PlanBillingPage() {
     window.setTimeout(() => {
       setCopiedId((cur) => (cur === value ? null : cur));
     }, 1500);
+  };
+
+  const openInvoice = (pay: PaymentHistoryRecord) => {
+    if (!user) return;
+    setActiveInvoice({
+      orderId: pay.orderId,
+      paymentId: pay.paymentId,
+      plan: pay.plan,
+      status: pay.status,
+      method: pay.method,
+      paidAt: pay.paidAt,
+      createdAt: pay.createdAt,
+      planStartedAt: pay.planStartedAt,
+      planValidTill: pay.planValidTill,
+      amountPaise: pay.amountPaise,
+      baseAmountPaise: pay.baseAmount,
+      gstRatePercent: pay.gstRatePercent,
+      gstAmountPaise: pay.gstAmount,
+      currency: pay.currency,
+      customerName: user.name,
+      customerCompany: user.companyName,
+      customerEmail: user.email,
+    });
   };
 
   const handleExportCsv = () => {
@@ -729,6 +759,7 @@ export default function PlanBillingPage() {
                     <th>Reference IDs</th>
                     <th>Valid Till</th>
                     <th className="bp-right">Amount</th>
+                    <th className="bp-right">Invoice</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -817,6 +848,21 @@ export default function PlanBillingPage() {
                             </small>
                           )}
                         </td>
+                        <td className="bp-right bp-nowrap">
+                          {isInvoiceEligibleStatus(pay.status) ? (
+                            <button
+                              type="button"
+                              className="bp-export-btn"
+                              onClick={() => openInvoice(pay)}
+                              title="View & download GST invoice"
+                            >
+                              <FileText size={13} />
+                              <span>Invoice</span>
+                            </button>
+                          ) : (
+                            <span style={{ color: "#94a3b8", fontSize: "0.74rem" }}>—</span>
+                          )}
+                        </td>
                       </tr>
                     );
                   })}
@@ -886,6 +932,17 @@ export default function PlanBillingPage() {
                       {pay.failureReason && (
                         <small className="bp-err">{pay.failureReason}</small>
                       )}
+                      {isInvoiceEligibleStatus(pay.status) && (
+                        <button
+                          type="button"
+                          className="bp-export-btn"
+                          style={{ marginTop: "0.35rem", justifyContent: "center" }}
+                          onClick={() => openInvoice(pay)}
+                        >
+                          <FileText size={13} />
+                          <span>Download GST Invoice</span>
+                        </button>
+                      )}
                     </div>
                   </article>
                 );
@@ -894,6 +951,13 @@ export default function PlanBillingPage() {
           </>
         )}
       </section>
+
+      {activeInvoice && (
+        <GstInvoiceModal
+          invoice={activeInvoice}
+          onClose={() => setActiveInvoice(null)}
+        />
+      )}
     </main>
   );
 }

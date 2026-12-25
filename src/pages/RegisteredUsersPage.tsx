@@ -6,6 +6,7 @@ import {
   Copy,
   CreditCard,
   Eye,
+  FileText,
   Flame,
   IndianRupee,
   Info,
@@ -21,6 +22,7 @@ import {
   X,
   XCircle,
 } from "lucide-react";
+import { useAuth } from "../context/AuthContext";
 import {
   getRegisteredUsers,
   isProtectedSuperAdmin,
@@ -29,6 +31,11 @@ import {
   type AuthUser,
 } from "../services/authApi";
 import { formatShortDate } from "../utils/csvParser";
+import GstInvoiceModal from "../components/Billing/GstInvoiceModal";
+import {
+  isInvoiceEligibleStatus,
+  type GstInvoiceData,
+} from "../utils/gstInvoice";
 import "./RegisteredUsersPage.scss";
 
 type FilterTab = "all" | "pending" | "approved" | "rejected" | "active_sub" | "expired_sub";
@@ -115,9 +122,11 @@ function CopyableCode({
 function UserDetailsDrawer({
   user,
   onClose,
+  onOpenInvoice,
 }: {
   user: AuthUser;
   onClose: () => void;
+  onOpenInvoice: (invoice: GstInvoiceData) => void;
 }) {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const isProtected = isProtectedSuperAdmin(user);
@@ -371,6 +380,7 @@ function UserDetailsDrawer({
                       <th>Method</th>
                       <th>Status</th>
                       <th>Validity Window</th>
+                      <th style={{ textAlign: "right" }}>Invoice</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -435,6 +445,40 @@ function UserDetailsDrawer({
                                 }`
                               : "—"}
                           </td>
+                          <td style={{ textAlign: "right" }}>
+                            {isInvoiceEligibleStatus(p.status) ? (
+                              <button
+                                type="button"
+                                className="ru-act-btn ru-act-btn--view"
+                                onClick={() =>
+                                  onOpenInvoice({
+                                    orderId: p.orderId,
+                                    paymentId: p.paymentId,
+                                    plan: p.plan,
+                                    status: p.status,
+                                    method: p.method,
+                                    paidAt: p.paidAt,
+                                    createdAt: p.createdAt,
+                                    planStartedAt: p.planStartedAt,
+                                    planValidTill: p.planValidTill,
+                                    amountPaise: p.amount || 0,
+                                    baseAmountPaise: p.baseAmount,
+                                    gstRatePercent: p.gstRatePercent,
+                                    gstAmountPaise: p.gstAmount,
+                                    currency: p.currency,
+                                    customerName: user.name,
+                                    customerCompany: user.companyName,
+                                    customerEmail: user.email,
+                                  })
+                                }
+                              >
+                                <FileText size={12} />
+                                <span>Invoice</span>
+                              </button>
+                            ) : (
+                              <span className="ru-muted">—</span>
+                            )}
+                          </td>
                         </tr>
                       );
                     })}
@@ -461,6 +505,9 @@ const EMPTY_SUMMARY: AdminUsersSummary = {
 };
 
 export default function RegisteredUsersPage() {
+  const { user: currentUser } = useAuth();
+  const isSuperAdmin = currentUser?.isSuperAdmin === true;
+
   const [users, setUsers] = useState<AuthUser[]>([]);
   const [summary, setSummary] = useState<AdminUsersSummary>(EMPTY_SUMMARY);
   const [storageMode, setStorageMode] = useState<"api" | "local">("api");
@@ -470,6 +517,7 @@ export default function RegisteredUsersPage() {
   const [layoutMode, setLayoutMode] = useState<LayoutMode>("table");
   const [search, setSearch] = useState("");
   const [selectedUser, setSelectedUser] = useState<AuthUser | null>(null);
+  const [activeInvoice, setActiveInvoice] = useState<GstInvoiceData | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -481,6 +529,7 @@ export default function RegisteredUsersPage() {
   };
 
   const loadUsers = useCallback(async () => {
+    if (!isSuperAdmin) return;
     setLoading(true);
     setError(null);
     try {
@@ -500,11 +549,15 @@ export default function RegisteredUsersPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [isSuperAdmin]);
 
   useEffect(() => {
+    if (!isSuperAdmin) {
+      setLoading(false);
+      return;
+    }
     void loadUsers();
-  }, [loadUsers]);
+  }, [isSuperAdmin, loadUsers]);
 
   const counts = useMemo(() => {
     let pending = 0;
@@ -589,6 +642,36 @@ export default function RegisteredUsersPage() {
       setUpdatingId(null);
     }
   };
+
+  if (!isSuperAdmin) {
+    return (
+      <main className="ru-page">
+        <div
+          className="ru-empty"
+          style={{
+            margin: "2.5rem auto",
+            maxWidth: 460,
+            background: "#f8fafc",
+            border: "1px dashed #cbd5e1",
+            borderRadius: 16,
+            padding: "2.5rem 1.5rem",
+          }}
+        >
+          <span
+            className="ru-empty__icon"
+            style={{ background: "#fff1f2", color: "#be123c" }}
+          >
+            <Lock size={22} />
+          </span>
+          <h3>Super Admin Access Required</h3>
+          <p>
+            The Registered Users dashboard is restricted strictly to the platform Super
+            Admin account.
+          </p>
+        </div>
+      </main>
+    );
+  }
 
   return (
     <main className="ru-page">
@@ -1214,6 +1297,14 @@ export default function RegisteredUsersPage() {
         <UserDetailsDrawer
           user={selectedUser}
           onClose={() => setSelectedUser(null)}
+          onOpenInvoice={(inv) => setActiveInvoice(inv)}
+        />
+      )}
+
+      {activeInvoice && (
+        <GstInvoiceModal
+          invoice={activeInvoice}
+          onClose={() => setActiveInvoice(null)}
         />
       )}
     </main>
