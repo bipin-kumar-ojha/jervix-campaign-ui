@@ -5,8 +5,11 @@ import {
   Check,
   Code2,
   FileSpreadsheet,
+  FileText,
   FolderKanban,
   Gauge,
+  LayoutGrid,
+  Mail,
   Monitor,
   Plus,
   RefreshCw,
@@ -63,10 +66,18 @@ import {
   inspectRawCsv,
   type CsvRecipientRow,
 } from "../utils/csvParser";
+import SimpleTextComposer from "../components/Campaigns/SimpleTextComposer";
+import {
+  buildSimpleTextEmailHtml,
+  hasMeaningfulTextContent,
+} from "../utils/simpleTextEmail";
 import "./CampaignsPage.scss";
 
-type AudienceTab = "groups" | "contacts" | "csv";
+type ComposeMode = "template" | "text";
+type AudienceTab = "groups" | "contacts" | "csv" | "single";
 type PreviewMode = "desktop" | "mobile" | "code";
+
+const SIMPLE_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 export default function CampaignsPage() {
   const { user } = useAuth();
@@ -83,7 +94,10 @@ export default function CampaignsPage() {
   const [history, setHistory] = useState<CampaignHistoryRecord[]>([]);
   const [loading, setLoading] = useState(true);
 
-  // 1. Template selection
+  // 1. Compose mode & template selection
+  const [composeMode, setComposeMode] = useState<ComposeMode>("template");
+  const [textBodyHtml, setTextBodyHtml] = useState("");
+  const [includeTextUnsubscribe, setIncludeTextUnsubscribe] = useState(true);
   const [templateSearch, setTemplateSearch] = useState("");
   const [selectedTemplateId, setSelectedTemplateId] = useState("");
   const [subject, setSubject] = useState("");
@@ -100,6 +114,11 @@ export default function CampaignsPage() {
   const [leadGroupFilter, setLeadGroupFilter] = useState("__all__");
   const [leadSearch, setLeadSearch] = useState("");
   const [selectedLeadIds, setSelectedLeadIds] = useState<string[]>([]);
+
+  // Single email recipient (email only required)
+  const [singleEmail, setSingleEmail] = useState("");
+  const [singleName, setSingleName] = useState("");
+  const [singleBusinessName, setSingleBusinessName] = useState("");
 
   // CSV smart import
   const [csvRawText, setCsvRawText] = useState("");
@@ -294,25 +313,53 @@ export default function CampaignsPage() {
     });
   }, [leads, selectedGroupNames]);
 
+  const normalizedSingleEmail = singleEmail.trim().toLowerCase();
+  const isSingleEmailValid = SIMPLE_EMAIL_REGEX.test(normalizedSingleEmail);
+  const isSingleEmailSuppressed =
+    isSingleEmailValid && suppressedEmails.has(normalizedSingleEmail);
+
   const recipients = useMemo(() => {
     const raw =
-      audienceTab === "groups"
-        ? groupRecipients.map((l) => ({
-            name: l.name,
-            email: l.email,
-            businessName: l.businessName,
-          }))
-        : audienceTab === "contacts"
-          ? leads
-              .filter((l) => isLeadSendable(l) && selectedLeadIds.includes(l.id))
-              .map((l) => ({ name: l.name, email: l.email, businessName: l.businessName }))
-          : validCsvRows
-              .filter((r) => selectedCsvIds.includes(r.id))
-              .map((r) => ({ name: r.name, email: r.email, businessName: r.businessName }));
+      audienceTab === "single"
+        ? isSingleEmailValid && !isSingleEmailSuppressed
+          ? [
+              {
+                name: singleName.trim() || singleEmail.trim().split("@")[0] || "There",
+                email: singleEmail.trim(),
+                businessName: singleBusinessName.trim() || "",
+              },
+            ]
+          : []
+        : audienceTab === "groups"
+          ? groupRecipients.map((l) => ({
+              name: l.name,
+              email: l.email,
+              businessName: l.businessName,
+            }))
+          : audienceTab === "contacts"
+            ? leads
+                .filter((l) => isLeadSendable(l) && selectedLeadIds.includes(l.id))
+                .map((l) => ({ name: l.name, email: l.email, businessName: l.businessName }))
+            : validCsvRows
+                .filter((r) => selectedCsvIds.includes(r.id))
+                .map((r) => ({ name: r.name, email: r.email, businessName: r.businessName }));
 
     if (excludedEmails.size === 0) return raw;
     return raw.filter((r) => !excludedEmails.has(r.email.toLowerCase()));
-  }, [audienceTab, excludedEmails, groupRecipients, leads, selectedCsvIds, selectedLeadIds, validCsvRows]);
+  }, [
+    audienceTab,
+    excludedEmails,
+    groupRecipients,
+    isSingleEmailSuppressed,
+    isSingleEmailValid,
+    leads,
+    selectedCsvIds,
+    selectedLeadIds,
+    singleBusinessName,
+    singleEmail,
+    singleName,
+    validCsvRows,
+  ]);
 
   const handleValidateRecipients = async () => {
     if (recipients.length === 0) {
@@ -370,14 +417,34 @@ export default function CampaignsPage() {
     [subject, previewSample]
   );
 
-  const previewHtml = useMemo(
-    () => applyPreviewMergeTags(htmlContent, previewSample),
-    [htmlContent, previewSample]
+  const hasTextContent = useMemo(
+    () => hasMeaningfulTextContent(textBodyHtml),
+    [textBodyHtml]
   );
 
-  const canSend = recipients.length > 0 && Boolean(subject.trim()) && Boolean(htmlContent.trim());
+  const activeHtmlContent = useMemo(() => {
+    if (composeMode === "text") {
+      return hasTextContent
+        ? buildSimpleTextEmailHtml({
+            bodyHtml: textBodyHtml,
+            includeUnsubscribe: includeTextUnsubscribe,
+            senderName,
+          })
+        : "";
+    }
+    return htmlContent;
+  }, [composeMode, hasTextContent, htmlContent, includeTextUnsubscribe, senderName, textBodyHtml]);
+
+  const previewHtml = useMemo(
+    () => applyPreviewMergeTags(activeHtmlContent, previewSample),
+    [activeHtmlContent, previewSample]
+  );
+
+  const section1Done = composeMode === "text" ? hasTextContent : Boolean(selectedTemplateId);
+  const canSend = recipients.length > 0 && Boolean(subject.trim()) && Boolean(activeHtmlContent.trim());
 
   const handleSelectTemplate = (tpl: EmailTemplate) => {
+    setComposeMode("template");
     setSelectedTemplateId(tpl.id);
     setSubject(tpl.subject);
     setHtmlContent(tpl.htmlContent);
@@ -512,7 +579,7 @@ export default function CampaignsPage() {
         senderName: senderName.trim() || "Jervix Technologies",
         senderEmail: senderEmail.trim() || "info@jervix.com",
         subject,
-        htmlContent,
+        htmlContent: activeHtmlContent,
       });
       setShowTestModal(false);
       notify(res.message);
@@ -538,15 +605,25 @@ export default function CampaignsPage() {
 
   const handleOpenSend = () => {
     if (recipients.length === 0) {
-      setErrorMsg("Pick at least 1 recipient in Section 2 before sending.");
+      setErrorMsg(
+        audienceTab === "single"
+          ? isSingleEmailSuppressed
+            ? "This email address is bounced or unsubscribed in your Contacts."
+            : "Please enter a valid recipient email address in Section 2."
+          : "Pick at least 1 recipient in Section 2 before sending."
+      );
       return;
     }
     if (!subject.trim()) {
       setErrorMsg("Please enter a subject line before sending.");
       return;
     }
-    if (!htmlContent.trim()) {
-      setErrorMsg("Please pick an email design above first.");
+    if (!activeHtmlContent.trim()) {
+      setErrorMsg(
+        composeMode === "text"
+          ? "Please write your message in Section 1 before sending."
+          : "Please pick an email design above first."
+      );
       return;
     }
     setErrorMsg(null);
@@ -561,7 +638,7 @@ export default function CampaignsPage() {
         senderName: senderName.trim() || "Jervix Technologies",
         senderEmail: senderEmail.trim() || "info@jervix.com",
         subject: subject.trim(),
-        htmlContent,
+        htmlContent: activeHtmlContent,
         recipients,
       });
       const nextHistory = [created, ...history];
@@ -870,21 +947,53 @@ export default function CampaignsPage() {
           </div>
         ) : (
           <div className="vs-stack">
-            {/* ==================== 1. VISUAL TEMPLATE PICKER ==================== */}
+            {/* ==================== 1. DESIGN OR SIMPLE TEXT EMAIL ==================== */}
             <section className="vs-section" aria-labelledby="vs-step-1">
               <div className="vs-section__head">
                 <div className="vs-step-title">
-                  <span className={`vs-num${selectedTemplateId ? " is-done" : ""}`}>
-                    {selectedTemplateId ? <Check size={17} /> : "1"}
+                  <span className={`vs-num${section1Done ? " is-done" : ""}`}>
+                    {section1Done ? <Check size={17} /> : "1"}
                   </span>
                   <div>
-                    <h2 id="vs-step-1">Pick an email design</h2>
-                    <p>Click any card below to use it — you can preview it full-size in Section 3.</p>
+                    <h2 id="vs-step-1">
+                      {composeMode === "text"
+                        ? "Write a simple email"
+                        : "Pick an email design"}
+                    </h2>
+                    <p>
+                      {composeMode === "text"
+                        ? "Type a clean, friendly message just like Gmail — with bold, bullets, and links."
+                        : "Click any design below, or switch to Simple Text Email to write your own message."}
+                    </p>
                   </div>
                 </div>
 
                 <div className="vs-head-tools">
-                  {templates.length > 5 && (
+                  <div className="vs-tabs" role="tablist" aria-label="Email format">
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={composeMode === "template"}
+                      className={`vs-tab${composeMode === "template" ? " is-active" : ""}`}
+                      onClick={() => setComposeMode("template")}
+                    >
+                      <LayoutGrid size={14} /> Template Design
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={composeMode === "text"}
+                      className={`vs-tab${composeMode === "text" ? " is-active" : ""}`}
+                      onClick={() => {
+                        setComposeMode("text");
+                        if (previewMode === "code") setPreviewMode("desktop");
+                      }}
+                    >
+                      <FileText size={14} /> Simple Text Email
+                    </button>
+                  </div>
+
+                  {composeMode === "template" && templates.length > 5 && (
                     <div className="vs-search">
                       <Search size={14} />
                       <input
@@ -895,51 +1004,57 @@ export default function CampaignsPage() {
                       />
                     </div>
                   )}
-                  <span className={`vs-count-badge${selectedTemplateId ? " is-ready" : ""}`}>
-                    {templates.length} design{templates.length === 1 ? "" : "s"}
-                  </span>
                 </div>
               </div>
 
-              <div className="vs-tpl-grid">
-                {visibleTemplates.map((tpl) => {
-                  const isSelected = selectedTemplateId === tpl.id;
-                  return (
-                    <button
-                      key={tpl.id}
-                      type="button"
-                      className={`vs-tpl-card${isSelected ? " is-selected" : ""}`}
-                      onClick={() => handleSelectTemplate(tpl)}
-                    >
-                      {isSelected && (
-                        <span className="vs-tpl-check">
-                          <Check size={12} /> Selected
-                        </span>
-                      )}
-                      <div className="vs-tpl-thumb">
-                        <iframe
-                          sandbox=""
-                          tabIndex={-1}
-                          title={tpl.name}
-                          srcDoc={applyPreviewMergeTags(tpl.htmlContent, previewSample)}
-                        />
-                      </div>
-                      <div className="vs-tpl-info">
-                        <strong>{tpl.name}</strong>
-                        <span>{tpl.subject}</span>
-                      </div>
-                    </button>
-                  );
-                })}
+              {composeMode === "text" ? (
+                <SimpleTextComposer
+                  value={textBodyHtml}
+                  onChange={setTextBodyHtml}
+                  includeUnsubscribe={includeTextUnsubscribe}
+                  onToggleUnsubscribe={setIncludeTextUnsubscribe}
+                />
+              ) : (
+                <div className="vs-tpl-grid">
+                  {visibleTemplates.map((tpl) => {
+                    const isSelected = selectedTemplateId === tpl.id;
+                    return (
+                      <button
+                        key={tpl.id}
+                        type="button"
+                        className={`vs-tpl-card${isSelected ? " is-selected" : ""}`}
+                        onClick={() => handleSelectTemplate(tpl)}
+                      >
+                        {isSelected && (
+                          <span className="vs-tpl-check">
+                            <Check size={12} /> Selected
+                          </span>
+                        )}
+                        <div className="vs-tpl-thumb">
+                          <iframe
+                            sandbox=""
+                            tabIndex={-1}
+                            title={tpl.name}
+                            srcDoc={applyPreviewMergeTags(tpl.htmlContent, previewSample)}
+                          />
+                        </div>
+                        <div className="vs-tpl-info">
+                          <strong>{tpl.name}</strong>
+                          <span>{tpl.subject}</span>
+                        </div>
+                      </button>
+                    );
+                  })}
 
-                {isSuperAdmin && (
-                  <Link to="/templates/new" className="vs-tpl-new">
-                    <Plus size={22} />
-                    <strong>New Design</strong>
-                    <span>Upload or create HTML</span>
-                  </Link>
-                )}
-              </div>
+                  {isSuperAdmin && (
+                    <Link to="/templates/new" className="vs-tpl-new">
+                      <Plus size={22} />
+                      <strong>New Design</strong>
+                      <span>Upload or create HTML</span>
+                    </Link>
+                  )}
+                </div>
+              )}
             </section>
 
             {/* ==================== 2. SIMPLE AUDIENCE PICKER ==================== */}
@@ -988,6 +1103,15 @@ export default function CampaignsPage() {
                     onClick={() => setAudienceTab("csv")}
                   >
                     <FileSpreadsheet size={15} /> Upload CSV
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={audienceTab === "single"}
+                    className={`vs-tab${audienceTab === "single" ? " is-active" : ""}`}
+                    onClick={() => setAudienceTab("single")}
+                  >
+                    <Mail size={15} /> Single Email
                   </button>
                 </div>
 
@@ -1234,6 +1358,78 @@ export default function CampaignsPage() {
                   )}
                 </div>
               )}
+
+              {audienceTab === "single" && (
+                <div className="vs-single-box">
+                  <div className="vs-single-grid">
+                    <div className="vs-field vs-single-email-field">
+                      <label htmlFor="vs-single-email">Recipient email address *</label>
+                      <input
+                        id="vs-single-email"
+                        type="email"
+                        placeholder="e.g., customer@example.com"
+                        value={singleEmail}
+                        onChange={(e) => {
+                          setSingleEmail(e.target.value);
+                          setExcludedEmails((prev) => {
+                            if (prev.size === 0) return prev;
+                            const next = new Set(prev);
+                            next.delete(e.target.value.trim().toLowerCase());
+                            return next;
+                          });
+                        }}
+                      />
+                    </div>
+
+                    <div className="vs-field">
+                      <label htmlFor="vs-single-name">First name (optional)</label>
+                      <input
+                        id="vs-single-name"
+                        type="text"
+                        placeholder="e.g., Rohan"
+                        value={singleName}
+                        onChange={(e) => setSingleName(e.target.value)}
+                      />
+                    </div>
+
+                    <div className="vs-field">
+                      <label htmlFor="vs-single-biz">Business name (optional)</label>
+                      <input
+                        id="vs-single-biz"
+                        type="text"
+                        placeholder="e.g., Vimal Innovative"
+                        value={singleBusinessName}
+                        onChange={(e) => setSingleBusinessName(e.target.value)}
+                      />
+                    </div>
+                  </div>
+
+                  {singleEmail.trim() && (
+                    <div
+                      className={`vs-single-status${
+                        isSingleEmailSuppressed
+                          ? " is-bad"
+                          : isSingleEmailValid
+                            ? " is-ok"
+                            : " is-warn"
+                      }`}
+                    >
+                      {isSingleEmailSuppressed ? (
+                        <span>
+                          <strong>{singleEmail.trim()}</strong> is marked bounced or unsubscribed in your Contacts, so it cannot be sent.
+                        </span>
+                      ) : isSingleEmailValid ? (
+                        <span>
+                          <Check size={14} /> Ready to send directly to{" "}
+                          <strong>{singleEmail.trim()}</strong> (no contact saved required).
+                        </span>
+                      ) : (
+                        <span>Please enter a valid email address (for example: name@company.com).</span>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
             </section>
 
             {/* ==================== 3. PREVIEW & SEND ==================== */}
@@ -1414,12 +1610,12 @@ export default function CampaignsPage() {
                       <button
                         type="button"
                         className="vs-btn vs-btn--soft vs-btn--sm"
-                        style={isSuperAdmin ? undefined : { gridColumn: "1 / -1" }}
+                        style={isSuperAdmin && composeMode === "template" ? undefined : { gridColumn: "1 / -1" }}
                         onClick={() => setShowTestModal(true)}
                       >
                         <Send size={13} /> Send Test
                       </button>
-                      {isSuperAdmin && (
+                      {isSuperAdmin && composeMode === "template" && (
                         <button
                           type="button"
                           className="vs-btn vs-btn--soft vs-btn--sm"
@@ -1506,7 +1702,7 @@ export default function CampaignsPage() {
                       >
                         <Smartphone size={14} /> Mobile
                       </button>
-                      {isSuperAdmin && (
+                      {isSuperAdmin && composeMode === "template" && (
                         <button
                           type="button"
                           className={`vs-tab${previewMode === "code" ? " is-active" : ""}`}
@@ -1517,11 +1713,11 @@ export default function CampaignsPage() {
                       )}
                     </div>
                     <span style={{ fontSize: "0.75rem", color: "#64748b" }}>
-                      Sample: <strong>{previewSample.businessName}</strong>
+                      Sample: <strong>{previewSample.businessName || previewSample.email}</strong>
                     </span>
                   </div>
 
-                  {isSuperAdmin && previewMode === "code" ? (
+                  {isSuperAdmin && composeMode === "template" && previewMode === "code" ? (
                     <textarea
                       className="vs-code"
                       value={htmlContent}
@@ -1539,7 +1735,7 @@ export default function CampaignsPage() {
                           previewMode === "mobile" ? " vs-preview__stage--mobile" : ""
                         }`}
                       >
-                        {htmlContent.trim() ? (
+                        {activeHtmlContent.trim() ? (
                           <iframe
                             sandbox=""
                             title="Email live preview"
@@ -1547,7 +1743,11 @@ export default function CampaignsPage() {
                           />
                         ) : (
                           <div className="vs-empty" style={{ width: "100%", margin: "auto" }}>
-                            <strong>Pick a design in Section 1</strong>
+                            <strong>
+                              {composeMode === "text"
+                                ? "Write your message in Section 1"
+                                : "Pick a design in Section 1"}
+                            </strong>
                             <p>Your live email preview will appear right here.</p>
                           </div>
                         )}
