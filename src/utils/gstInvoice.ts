@@ -156,7 +156,8 @@ export function resolveInvoiceMeta(data: GstInvoiceData) {
     (import.meta.env.VITE_COMPANY_GSTIN as string | undefined)?.trim() ||
     "07GYSPK6617R1Z8";
   const envAddress =
-    (import.meta.env.VITE_COMPANY_ADDRESS as string | undefined)?.trim() || "";
+    (import.meta.env.VITE_COMPANY_ADDRESS as string | undefined)?.trim() ||
+    "B-44, GD Colony, Mayur Vihar Phase 3, New Delhi - 110096";
   const envSac =
     (import.meta.env.VITE_INVOICE_SAC_CODE as string | undefined)?.trim() ||
     "998314";
