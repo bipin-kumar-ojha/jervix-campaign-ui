@@ -148,6 +148,7 @@ export interface AuthUser {
   defaultSenderEmail?: string;
   billingAddress?: BillingAddress;
   customerGstin?: string;
+  billingProfileComplete?: boolean;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -279,6 +280,7 @@ export function getSession(): AuthSession | null {
     return {
       token: typeof parsed?.token === "string" && parsed.token ? parsed.token : null,
       user: {
+        ...parsed?.user,
         id: parsed?.user?.id || `usr-${email}`,
         name: parsed?.user?.name || email.split("@")[0],
         email,
@@ -298,6 +300,16 @@ export function getSession(): AuthSession | null {
           parsed?.user?.name ||
           "Campaign Team",
         defaultSenderEmail: parsed?.user?.defaultSenderEmail || email,
+        billingAddress: normalizeBillingAddress(parsed?.user?.billingAddress),
+        customerGstin:
+          typeof parsed?.user?.customerGstin === "string" &&
+          parsed.user.customerGstin.trim()
+            ? parsed.user.customerGstin.trim().toUpperCase()
+            : undefined,
+        billingProfileComplete:
+          typeof parsed?.user?.billingProfileComplete === "boolean"
+            ? parsed.user.billingProfileComplete
+            : undefined,
         createdAt: parsed?.user?.createdAt,
       },
       loggedInAt: parsed?.loggedInAt || new Date().toISOString(),
@@ -584,6 +596,10 @@ function normalizeUser(
       pickOptStr("customer_gstin") ||
       pickOptStr("billing_gstin")
     )?.toUpperCase(),
+    billingProfileComplete:
+      typeof raw?.billingProfileComplete === "boolean"
+        ? raw.billingProfileComplete
+        : undefined,
     createdAt:
       typeof raw?.createdAt === "string" ? raw.createdAt : new Date().toISOString(),
     updatedAt: pickOptStr("updatedAt"),

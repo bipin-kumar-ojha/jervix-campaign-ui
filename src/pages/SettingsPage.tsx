@@ -1,12 +1,22 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
-import { AlertCircle, ArrowLeft, CheckCircle2, Lock, MapPin } from "lucide-react";
+import {
+  AlertCircle,
+  ArrowLeft,
+  CheckCircle2,
+  CreditCard,
+  Lock,
+  Mail,
+  MapPin,
+  Receipt,
+} from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import {
+  formatBillingAddress,
   isBillingAddressComplete,
   isProtectedSuperAdmin,
+  isSuperAdminAccount,
 } from "../services/authApi";
-import { API_ORIGIN, USE_MOCK } from "../services/httpClient";
 import {
   GSTIN_REGEX,
   INDIAN_STATES,
@@ -30,7 +40,16 @@ export default function SettingsPage() {
   const returnTo = state?.returnTo || "/plan";
 
   const isProtectedSuperAdminAccount = isProtectedSuperAdmin(user);
+  const superAdmin = isSuperAdminAccount(user);
   const billingSectionRef = useRef<HTMLDivElement>(null);
+  const formattedAddress = formatBillingAddress(user?.billingAddress);
+  const initials = (user?.name || user?.email || "U")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() || "")
+    .join("");
 
   const [name, setName] = useState(user?.name || "");
   const [companyName, setCompanyName] = useState(user?.companyName || "");
@@ -512,49 +531,176 @@ export default function SettingsPage() {
             </div>
           </form>
 
-          <section className="ec-card">
+          <section className="ec-card" aria-label="Saved profile summary">
             <div className="ec-card__head">
               <div>
-                <span className="ec-step-kicker">Backend Connection</span>
-                <h2>API Environment</h2>
+                <span className="ec-step-kicker">Saved Details</span>
+                <h2>Profile Summary</h2>
               </div>
               <span
                 className={`ec-status-pill ${
-                  USE_MOCK ? "ec-status-pill--draft" : "ec-status-pill--sent"
+                  superAdmin || user?.hasActiveSubscription
+                    ? "ec-status-pill--sent"
+                    : "ec-status-pill--draft"
                 }`}
               >
-                {USE_MOCK ? "Mock / Local" : "Live API"}
+                {superAdmin
+                  ? "Super Admin"
+                  : user?.hasActiveSubscription
+                    ? "Pro Active"
+                    : "Pending Activation"}
               </span>
+            </div>
+
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "0.85rem",
+                padding: "0.95rem 1rem",
+                borderRadius: "14px",
+                background: "#f8fafc",
+                border: "1px solid #e2e8f0",
+              }}
+            >
+              <span
+                style={{
+                  width: 46,
+                  height: 46,
+                  borderRadius: "50%",
+                  background: "linear-gradient(135deg, #0a2540 0%, #0d8a78 100%)",
+                  color: "#ffffff",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  fontSize: "0.95rem",
+                  fontWeight: 800,
+                  flexShrink: 0,
+                }}
+              >
+                {initials || "U"}
+              </span>
+              <div style={{ minWidth: 0 }}>
+                <strong style={{ display: "block", fontSize: "1rem", color: "#0a2540" }}>
+                  {user?.name || "—"}
+                </strong>
+                <span style={{ display: "block", fontSize: "0.84rem", color: "#475569" }}>
+                  {user?.companyName || "My Workspace"}
+                </span>
+                <span
+                  style={{
+                    display: "block",
+                    fontSize: "0.78rem",
+                    color: "#64748b",
+                    wordBreak: "break-word",
+                  }}
+                >
+                  {user?.email || "—"}
+                </span>
+              </div>
             </div>
 
             <dl className="ec-review-grid">
               <div>
-                <dt>API Origin</dt>
-                <dd>{API_ORIGIN}</dd>
+                <dt style={{ display: "inline-flex", alignItems: "center", gap: "0.3rem" }}>
+                  <Mail size={12} /> Default Sender
+                </dt>
+                <dd>
+                  {user?.defaultSenderName || user?.companyName || "—"}
+                  <br />
+                  <small style={{ color: "#64748b", fontWeight: 500 }}>
+                    {user?.defaultSenderEmail || user?.email || "—"}
+                  </small>
+                </dd>
               </div>
               <div>
-                <dt>Auth Endpoints</dt>
-                <dd>/api/v1/auth/*</dd>
-              </div>
-              <div>
-                <dt>Campaign Endpoints</dt>
-                <dd>/api/v1/campaigns/*</dd>
-              </div>
-              <div>
-                <dt>Offline Demo Flag</dt>
-                <dd>{USE_MOCK ? "VITE_USE_MOCK=true" : "VITE_USE_MOCK=false"}</dd>
+                <dt style={{ display: "inline-flex", alignItems: "center", gap: "0.3rem" }}>
+                  <Receipt size={12} /> Customer GSTIN
+                </dt>
+                <dd>{user?.customerGstin || "Not provided (Optional)"}</dd>
               </div>
             </dl>
 
-            <div className="ec-summary-chip">
-              <small>Sample .env configuration</small>
-              <pre className="ec-code-block" style={{ marginTop: "0.5rem" }}>
-{`VITE_API_BASE_URL=https://mailapi.jervix.com
-# Or point to your local dev server:
-# VITE_API_BASE_URL=http://localhost:4000
-VITE_USE_MOCK=false`}
-              </pre>
+            <div
+              style={{
+                padding: "1rem",
+                borderRadius: "14px",
+                background: billingComplete ? "#f0fdfa" : "#fffbeb",
+                border: `1px solid ${billingComplete ? "#99f6e4" : "#fde68a"}`,
+                display: "grid",
+                gap: "0.4rem",
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  gap: "0.5rem",
+                  flexWrap: "wrap",
+                }}
+              >
+                <span
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "0.35rem",
+                    fontSize: "0.74rem",
+                    fontWeight: 800,
+                    letterSpacing: "0.06em",
+                    textTransform: "uppercase",
+                    color: billingComplete ? "#0f766e" : "#b45309",
+                  }}
+                >
+                  <MapPin size={13} /> Saved Billing Address
+                </span>
+                <span
+                  style={{
+                    fontSize: "0.7rem",
+                    fontWeight: 800,
+                    color: billingComplete ? "#047857" : "#b45309",
+                  }}
+                >
+                  {billingComplete ? "Complete · Ready for GST Invoice" : "Incomplete"}
+                </span>
+              </div>
+
+              {formattedAddress ? (
+                <div style={{ fontSize: "0.88rem", lineHeight: 1.55, color: "#0f172a" }}>
+                  <div>{user?.billingAddress?.line1}</div>
+                  <div>
+                    {user?.billingAddress?.city}
+                    {user?.billingAddress?.state
+                      ? `, ${user.billingAddress.state}`
+                      : ""}
+                    {user?.billingAddress?.stateCode
+                      ? ` (${user.billingAddress.stateCode})`
+                      : ""}
+                    {user?.billingAddress?.pincode
+                      ? ` - ${user.billingAddress.pincode}`
+                      : ""}
+                  </div>
+                </div>
+              ) : (
+                <p style={{ margin: 0, fontSize: "0.84rem", color: "#92400e", lineHeight: 1.5 }}>
+                  No billing address saved yet. Fill in the form on the left to unlock GST tax invoices.
+                </p>
+              )}
             </div>
+
+            <Link
+              to="/plan"
+              className="ec-btn ec-btn--ghost"
+              style={{
+                justifyContent: "center",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "0.45rem",
+              }}
+            >
+              <CreditCard size={15} />
+              <span>View Plan &amp; GST Invoices →</span>
+            </Link>
           </section>
         </div>
       </div>
