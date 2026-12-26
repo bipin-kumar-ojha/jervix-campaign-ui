@@ -174,12 +174,15 @@ export default function AssignTemplateModal({
               className={`atm-mode-card${!assignToAll ? " is-active" : ""}`}
               onClick={() => setAssignToAll(false)}
             >
-              <span className="atm-mode-card__icon">
-                <Users size={16} />
-              </span>
-              <div>
+              <div className="atm-mode-card__icon">
+                <Users size={18} />
+              </div>
+              <div className="atm-mode-card__copy">
                 <strong>Selected Users Only</strong>
-                <span>Only chosen customer workspaces can see &amp; use this design.</span>
+                <small>Only chosen customer workspaces can see &amp; use this design.</small>
+              </div>
+              <div className="atm-mode-card__radio" aria-hidden="true">
+                {!assignToAll && <Check size={12} strokeWidth={3} />}
               </div>
             </button>
 
@@ -190,12 +193,15 @@ export default function AssignTemplateModal({
               className={`atm-mode-card${assignToAll ? " is-active" : ""}`}
               onClick={() => setAssignToAll(true)}
             >
-              <span className="atm-mode-card__icon">
-                <Globe2 size={16} />
-              </span>
-              <div>
+              <div className="atm-mode-card__icon">
+                <Globe2 size={18} />
+              </div>
+              <div className="atm-mode-card__copy">
                 <strong>All Users (Global)</strong>
-                <span>Every approved workspace can view &amp; launch campaigns with it.</span>
+                <small>Every approved workspace can view &amp; launch campaigns with it.</small>
+              </div>
+              <div className="atm-mode-card__radio" aria-hidden="true">
+                {assignToAll && <Check size={12} strokeWidth={3} />}
               </div>
             </button>
           </div>
@@ -246,10 +252,18 @@ export default function AssignTemplateModal({
                 </div>
               ) : filteredUsers.length === 0 ? (
                 <div className="atm-state">
+                  <div className="atm-state__icon">
+                    <Users size={18} />
+                  </div>
+                  <strong>
+                    {users.length === 0
+                      ? "No customer accounts yet"
+                      : "No matching workspaces"}
+                  </strong>
                   <span>
                     {users.length === 0
-                      ? "No registered customer accounts yet."
-                      : "No users match your search."}
+                      ? "Registered customer accounts will appear here automatically."
+                      : "Try clearing or changing your search keyword."}
                   </span>
                 </div>
               ) : (

@@ -93,67 +93,153 @@
 
 .atm-mode-grid {
   display: grid;
-  gap: 0.65rem;
+  gap: 0.85rem;
   grid-template-columns: repeat(2, minmax(0, 1fr));
 
-  @media (max-width: 560px) {
+  @media (max-width: 640px) {
     grid-template-columns: 1fr;
   }
 }
 
 .atm-mode-card {
-  align-items: flex-start;
-  background: #f8fafc;
+  align-items: center;
+  background: #ffffff;
   border: 1.5px solid #e2e8f0;
-  border-radius: 13px;
+  border-radius: 14px;
   color: #334155;
   cursor: pointer;
   display: flex;
-  gap: 0.65rem;
-  padding: 0.8rem 0.9rem;
+  gap: 0.85rem;
+  padding: 0.95rem 1.05rem;
   text-align: left;
-  transition: border-color 0.14s ease, background 0.14s ease;
+  transition: border-color 150ms ease, background 150ms ease, box-shadow 150ms ease;
+  width: 100%;
 
   &:hover {
-    border-color: #94a3b8;
+    background: #f8fafc;
+    border-color: #cbd5e1;
   }
 
   &.is-active {
     background: #f0fdfa;
     border-color: #0d8a78;
+    box-shadow: 0 0 0 3px rgba(13, 138, 120, 0.08);
 
     .atm-mode-card__icon {
-      background: #0d8a78;
+      background: linear-gradient(135deg, #0d8a78 0%, #0f766e 100%);
       color: #ffffff;
     }
-  }
 
-  strong {
-    color: #0f172a;
-    display: block;
-    font-size: 0.83rem;
-    font-weight: 800;
-  }
-
-  span {
-    color: #64748b;
-    display: block;
-    font-size: 0.74rem;
-    line-height: 1.4;
-    margin-top: 0.12rem;
+    .atm-mode-card__radio {
+      background: #0d8a78;
+      border-color: #0d8a78;
+      color: #ffffff;
+    }
   }
 }
 
 .atm-mode-card__icon {
   align-items: center;
-  background: #e2e8f0;
-  border-radius: 9px;
-  color: #334155;
-  display: inline-flex;
-  flex-shrink: 0;
-  height: 32px;
+  background: #eef2f6;
+  border-radius: 11px;
+  color: #475569;
+  display: flex;
+  flex: 0 0 40px;
+  height: 40px;
   justify-content: center;
-  width: 32px;
+  transition: background 150ms ease, color 150ms ease;
+  width: 40px;
+
+  svg {
+    display: block;
+    flex-shrink: 0;
+  }
+}
+
+.atm-mode-card__copy {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.16rem;
+  min-width: 0;
+
+  strong {
+    color: #0a2540;
+    display: block;
+    font-size: 0.87rem;
+    font-weight: 800;
+    line-height: 1.25;
+  }
+
+  small {
+    color: #64748b;
+    display: block;
+    font-size: 0.76rem;
+    line-height: 1.4;
+  }
+}
+
+.atm-mode-card__radio {
+  align-items: center;
+  background: #ffffff;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 999px;
+  color: transparent;
+  display: flex;
+  flex: 0 0 20px;
+  height: 20px;
+  justify-content: center;
+  transition: background 150ms ease, border-color 150ms ease, color 150ms ease;
+  width: 20px;
+}
+
+.atm-studio-section {
+  background: #f8fafc;
+  border: 1px solid #e6edf5;
+  border-radius: 16px;
+  display: grid;
+  gap: 1rem;
+  padding: 1.25rem 1.35rem;
+
+  @media (max-width: 640px) {
+    padding: 1rem;
+  }
+}
+
+.atm-studio-section__head {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem 1rem;
+  justify-content: space-between;
+
+  h3 {
+    color: #0a2540;
+    font-size: 1.04rem;
+    font-weight: 800;
+    letter-spacing: -0.015em;
+    margin: 0.2rem 0 0;
+  }
+}
+
+.atm-scope-badge {
+  align-items: center;
+  background: #ffffff;
+  border: 1px solid #dbe4ee;
+  border-radius: 999px;
+  color: #475569;
+  display: inline-flex;
+  font-size: 0.74rem;
+  font-weight: 700;
+  gap: 0.35rem;
+  padding: 0.28rem 0.72rem;
+  white-space: nowrap;
+
+  &.is-active {
+    background: #ecfdf5;
+    border-color: #a7f3d0;
+    color: #047857;
+  }
 }
 
 .atm-error {
@@ -169,35 +255,46 @@
 .atm-picker {
   display: flex;
   flex-direction: column;
-  gap: 0.7rem;
+  gap: 0.75rem;
 }
 
 .atm-picker__toolbar {
   align-items: center;
   display: flex;
   flex-wrap: wrap;
-  gap: 0.6rem;
+  gap: 0.65rem;
   justify-content: space-between;
 }
 
 .atm-search {
   align-items: center;
-  background: #f8fafc;
+  background: #ffffff;
   border: 1px solid #dbe4ee;
-  border-radius: 10px;
+  border-radius: 11px;
   color: #64748b;
   display: flex;
   flex: 1;
-  gap: 0.45rem;
+  gap: 0.5rem;
   min-width: 210px;
-  padding: 0.48rem 0.75rem;
+  padding: 0.54rem 0.82rem;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+
+  &:focus-within {
+    border-color: #0d8a78;
+    box-shadow: 0 0 0 3px rgba(13, 138, 120, 0.1);
+  }
+
+  svg {
+    display: block;
+    flex-shrink: 0;
+  }
 
   input {
     background: transparent;
     border: 0;
     color: #0f172a;
     font: inherit;
-    font-size: 0.82rem;
+    font-size: 0.83rem;
     outline: none;
     width: 100%;
   }
@@ -206,24 +303,30 @@
 .atm-picker__actions {
   align-items: center;
   display: inline-flex;
-  gap: 0.6rem;
+  gap: 0.4rem;
 }
 
 .atm-link-btn {
-  background: transparent;
-  border: 0;
-  color: #0d8a78;
+  background: #ffffff;
+  border: 1px solid #dbe4ee;
+  border-radius: 9px;
+  color: #0f766e;
   cursor: pointer;
   font: inherit;
-  font-size: 0.77rem;
+  font-size: 0.76rem;
   font-weight: 700;
-  padding: 0.25rem 0.35rem;
+  padding: 0.42rem 0.72rem;
+  transition: background 140ms ease, border-color 140ms ease;
+  white-space: nowrap;
 
   &:hover:not(:disabled) {
-    text-decoration: underline;
+    background: #f0fdfa;
+    border-color: #99f6e4;
   }
 
   &:disabled {
+    background: #f8fafc;
+    border-color: #e2e8f0;
     color: #94a3b8;
     cursor: not-allowed;
   }
@@ -231,15 +334,41 @@
 
 .atm-state {
   align-items: center;
-  background: #f8fafc;
-  border: 1px dashed #cbd5e1;
-  border-radius: 12px;
+  background: #ffffff;
+  border: 1px solid #e6edf5;
+  border-radius: 13px;
   color: #64748b;
   display: flex;
+  flex-direction: column;
   font-size: 0.82rem;
-  gap: 0.5rem;
+  gap: 0.35rem;
   justify-content: center;
-  padding: 2rem 1rem;
+  padding: 1.75rem 1.2rem;
+  text-align: center;
+
+  strong {
+    color: #1e293b;
+    font-size: 0.86rem;
+    font-weight: 700;
+  }
+
+  span {
+    color: #64748b;
+    font-size: 0.79rem;
+    line-height: 1.45;
+  }
+}
+
+.atm-state__icon {
+  align-items: center;
+  background: #f1f5f9;
+  border-radius: 11px;
+  color: #64748b;
+  display: flex;
+  height: 38px;
+  justify-content: center;
+  margin-bottom: 0.25rem;
+  width: 38px;
 }
 
 .atm-user-list {

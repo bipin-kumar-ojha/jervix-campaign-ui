@@ -587,21 +587,36 @@ export default function TemplateStudioPage() {
 
             {/* Assign to Customer Workspaces */}
             <section
-              style={{
-                borderTop: "1px solid #eef2f7",
-                paddingTop: "1.25rem",
-                display: "grid",
-                gap: "0.9rem",
-              }}
+              className="atm-studio-section"
               aria-label="Assign template to customer workspaces"
             >
-              <div>
-                <span className="ec-step-kicker" style={{ display: "inline-flex", alignItems: "center", gap: "0.3rem" }}>
-                  <UserCheck size={13} /> Workspace Assignment
+              <div className="atm-studio-section__head">
+                <div>
+                  <span
+                    className="ec-step-kicker"
+                    style={{ display: "inline-flex", alignItems: "center", gap: "0.32rem" }}
+                  >
+                    <UserCheck size={13} /> Workspace Assignment
+                  </span>
+                  <h3>Who can see &amp; use this template?</h3>
+                </div>
+                <span
+                  className={`atm-scope-badge${
+                    assignToAll || assignedTo.length > 0 ? " is-active" : ""
+                  }`}
+                >
+                  {assignToAll ? (
+                    <>
+                      <Globe2 size={13} /> All Workspaces
+                    </>
+                  ) : assignedTo.length > 0 ? (
+                    <>
+                      <Users size={13} /> {assignedTo.length} Selected
+                    </>
+                  ) : (
+                    "Unassigned"
+                  )}
                 </span>
-                <h3 style={{ margin: "0.2rem 0 0", fontSize: "1.02rem", color: "#0a2540" }}>
-                  Who can see &amp; use this template?
-                </h3>
               </div>
 
               <div className="atm-mode-grid" role="radiogroup" aria-label="Assignment scope">
@@ -612,12 +627,15 @@ export default function TemplateStudioPage() {
                   className={`atm-mode-card${!assignToAll ? " is-active" : ""}`}
                   onClick={() => setAssignToAll(false)}
                 >
-                  <span className="atm-mode-card__icon">
-                    <Users size={16} />
-                  </span>
-                  <div>
+                  <div className="atm-mode-card__icon">
+                    <Users size={18} />
+                  </div>
+                  <div className="atm-mode-card__copy">
                     <strong>Selected Users Only</strong>
-                    <span>Only the workspaces you pick below can see &amp; send this template.</span>
+                    <small>Only the workspaces you pick below can see &amp; send this template.</small>
+                  </div>
+                  <div className="atm-mode-card__radio" aria-hidden="true">
+                    {!assignToAll && <Check size={12} strokeWidth={3} />}
                   </div>
                 </button>
 
@@ -628,12 +646,15 @@ export default function TemplateStudioPage() {
                   className={`atm-mode-card${assignToAll ? " is-active" : ""}`}
                   onClick={() => setAssignToAll(true)}
                 >
-                  <span className="atm-mode-card__icon">
-                    <Globe2 size={16} />
-                  </span>
-                  <div>
+                  <div className="atm-mode-card__icon">
+                    <Globe2 size={18} />
+                  </div>
+                  <div className="atm-mode-card__copy">
                     <strong>All Users (Global)</strong>
-                    <span>Make this design available to every approved workspace automatically.</span>
+                    <small>Make this design available to every approved workspace automatically.</small>
+                  </div>
+                  <div className="atm-mode-card__radio" aria-hidden="true">
+                    {assignToAll && <Check size={12} strokeWidth={3} />}
                   </div>
                 </button>
               </div>
@@ -677,10 +698,18 @@ export default function TemplateStudioPage() {
                     </div>
                   ) : filteredUsers.length === 0 ? (
                     <div className="atm-state">
+                      <div className="atm-state__icon">
+                        <Users size={18} />
+                      </div>
+                      <strong>
+                        {users.length === 0
+                          ? "No registered customer accounts yet"
+                          : "No matching workspaces"}
+                      </strong>
                       <span>
                         {users.length === 0
-                          ? "No registered customer accounts yet. You can still save and assign later."
-                          : "No customer workspaces match your search."}
+                          ? "You can still save this template now and assign it to customers later."
+                          : "Try clearing or changing your search keyword."}
                       </span>
                     </div>
                   ) : (
