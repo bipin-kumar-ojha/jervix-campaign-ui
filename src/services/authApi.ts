@@ -64,14 +64,20 @@ export function normalizeBillingAddress(raw: unknown): BillingAddress | undefine
     for (const k of keys) {
       const v = obj[k];
       if (typeof v === "string" && v.trim()) return v.trim();
+      if (typeof v === "number" && Number.isFinite(v)) return String(v);
     }
     return "";
   };
-  const line1 = pick(["line1", "addressLine1", "street", "address"]);
-  const city = pick(["city", "district"]);
-  const state = pick(["state", "stateName"]);
-  const stateCode = pick(["stateCode", "gstStateCode", "code"]).replace(/\D/g, "").slice(0, 2);
-  const pincode = pick(["pincode", "pinCode", "postalCode", "zip"]).replace(/\D/g, "").slice(0, 6);
+  const line1 = pick(["line1", "addressLine1", "line_1", "street", "address"]);
+  const city = pick(["city", "district", "town"]);
+  const state = pick(["state", "stateName", "state_name"]);
+  const rawStateCode = pick(["stateCode", "state_code", "gstStateCode", "code"])
+    .replace(/\D/g, "")
+    .slice(0, 2);
+  const stateCode = rawStateCode.length === 1 ? `0${rawStateCode}` : rawStateCode;
+  const pincode = pick(["pincode", "pinCode", "pin_code", "postalCode", "postal_code", "zip"])
+    .replace(/\D/g, "")
+    .slice(0, 6);
   if (!line1 && !city && !state && !stateCode && !pincode) return undefined;
   return { line1, city, state, stateCode, pincode };
 }
@@ -563,11 +569,20 @@ function normalizeUser(
     defaultSenderEmail:
       (typeof raw?.defaultSenderEmail === "string" && raw.defaultSenderEmail.trim()) ||
       email,
-    billingAddress: normalizeBillingAddress(raw?.billingAddress),
+    billingAddress: normalizeBillingAddress(
+      raw?.billingAddress ??
+        raw?.billing_address ??
+        raw?.billingDetails ??
+        (raw?.organization && typeof raw.organization === "object"
+          ? (raw.organization as Record<string, unknown>).billingAddress
+          : undefined)
+    ),
     customerGstin: (
       pickOptStr("customerGstin") ||
       pickOptStr("gstin") ||
-      pickOptStr("billingGstin")
+      pickOptStr("billingGstin") ||
+      pickOptStr("customer_gstin") ||
+      pickOptStr("billing_gstin")
     )?.toUpperCase(),
     createdAt:
       typeof raw?.createdAt === "string" ? raw.createdAt : new Date().toISOString(),
@@ -591,12 +606,23 @@ function extractAuthPayload(
     nested?.accessToken ||
     null;
 
+  const nestedLooksLikeUser =
+    nested &&
+    (typeof nested.email === "string" ||
+      typeof nested._id === "string" ||
+      typeof nested.id === "string" ||
+      nested.billingAddress !== undefined);
+
   const rawUser =
-    (payload.user && typeof payload.user === "object"
+    (payload.user && typeof payload.user === "object" && !Array.isArray(payload.user)
       ? (payload.user as Record<string, unknown>)
       : null) ||
-    (nested?.user && typeof nested.user === "object"
+    (nested?.user && typeof nested.user === "object" && !Array.isArray(nested.user)
       ? (nested.user as Record<string, unknown>)
+      : null) ||
+    (nestedLooksLikeUser ? nested : null) ||
+    (typeof payload.email === "string" || payload.billingAddress !== undefined
+      ? payload
       : null);
 
   return {
@@ -782,12 +808,18 @@ export async function getCurrentUser(): Promise<AuthUser | null> {
       companyName: existing.user.companyName,
     });
 
+    const mergedUser: AuthUser = {
+      ...user,
+      billingAddress: user.billingAddress ?? existing.user.billingAddress,
+      customerGstin: user.customerGstin ?? existing.user.customerGstin,
+    };
+
     const updated: AuthSession = {
       ...existing,
-      user,
+      user: mergedUser,
     };
     saveSession(updated);
-    return user;
+    return mergedUser;
   } catch {
     return getSession()?.user || null;
   }

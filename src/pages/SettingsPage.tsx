@@ -213,7 +213,7 @@ export default function SettingsPage() {
       </section>
 
       <div className="ec-shell ec-body">
-        {isBillingFocus && !billingComplete && !savedAddress && (
+        {isBillingFocus && !savedAddress && (Boolean(state?.notice) || !billingComplete) && (
           <div
             className="ec-banner"
             role="status"
