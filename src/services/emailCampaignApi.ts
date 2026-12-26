@@ -764,20 +764,16 @@ function writeLocal<T>(key: string, value: T) {
 }
 
 const LOCAL_PREVIEW_ASSETS: Record<string, string> = {
-  "https://mail.jervix.com/assets/vimal-crest.png":
-    "/assets/vimal-crest.png",
-  "https://mail.jervix.com/assets/vimal-divider.png":
-    "/assets/vimal-divider.png",
+  "https://mail.jervix.com/assets/vimal-official-logo.png":
+    "/assets/vimal-official-logo.png",
+  "https://mail.jervix.com/assets/vimal-divider-blue.png":
+    "/assets/vimal-divider-blue.png",
   "https://mail.jervix.com/assets/vimal-hero-mobility.jpg":
     "/assets/vimal-hero-mobility.jpg",
   "https://mail.jervix.com/assets/vimal-prod-sidewheel.jpg":
     "/assets/vimal-prod-sidewheel.jpg",
-  "https://mail.jervix.com/assets/vimal-prod-crutches.jpg":
-    "/assets/vimal-prod-crutches.jpg",
-  "https://mail.jervix.com/assets/vimal-prod-walker.jpg":
-    "/assets/vimal-prod-walker.jpg",
-  "https://mail.jervix.com/assets/vimal-prod-calipers.jpg":
-    "/assets/vimal-prod-calipers.jpg",
+  "https://mail.jervix.com/assets/vimal-icon-bike.png":
+    "/assets/vimal-icon-bike.png",
   "https://mail.jervix.com/assets/vimal-trust-verified.png":
     "/assets/vimal-trust-verified.png",
   "https://mail.jervix.com/assets/vimal-trust-custom.png":
