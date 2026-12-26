@@ -764,6 +764,30 @@ function writeLocal<T>(key: string, value: T) {
 }
 
 const LOCAL_PREVIEW_ASSETS: Record<string, string> = {
+  "https://mail.jervix.com/assets/vimal-crest.png":
+    "/assets/vimal-crest.png",
+  "https://mail.jervix.com/assets/vimal-divider.png":
+    "/assets/vimal-divider.png",
+  "https://mail.jervix.com/assets/vimal-hero-mobility.jpg":
+    "/assets/vimal-hero-mobility.jpg",
+  "https://mail.jervix.com/assets/vimal-prod-sidewheel.jpg":
+    "/assets/vimal-prod-sidewheel.jpg",
+  "https://mail.jervix.com/assets/vimal-prod-crutches.jpg":
+    "/assets/vimal-prod-crutches.jpg",
+  "https://mail.jervix.com/assets/vimal-prod-walker.jpg":
+    "/assets/vimal-prod-walker.jpg",
+  "https://mail.jervix.com/assets/vimal-prod-calipers.jpg":
+    "/assets/vimal-prod-calipers.jpg",
+  "https://mail.jervix.com/assets/vimal-trust-verified.png":
+    "/assets/vimal-trust-verified.png",
+  "https://mail.jervix.com/assets/vimal-trust-custom.png":
+    "/assets/vimal-trust-custom.png",
+  "https://mail.jervix.com/assets/vimal-trust-delivery.png":
+    "/assets/vimal-trust-delivery.png",
+  "https://mail.jervix.com/assets/vimal-trust-empower.png":
+    "/assets/vimal-trust-empower.png",
+  "https://mail.jervix.com/assets/vimal-icon-pin.png":
+    "/assets/vimal-icon-pin.png",
   "https://mail.jervix.com/assets/bamboo-prod-poles.png":
     "/assets/bamboo-prod-poles.png",
   "https://mail.jervix.com/assets/bamboo-prod-plants.png":
