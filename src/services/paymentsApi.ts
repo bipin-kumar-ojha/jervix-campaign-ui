@@ -1,5 +1,6 @@
 import { apiRequest, USE_MOCK, waitMock } from "./httpClient";
 import type { RazorpaySuccessResponse } from "../utils/loadRazorpay";
+import { normalizeBillingAddress, type BillingAddress } from "./authApi";
 
 export const PRO_BASE_AMOUNT_PAISE = 49900;
 export const PRO_GST_RATE_PERCENT = 18;
@@ -75,6 +76,10 @@ export interface PaymentHistoryRecord {
   planStartedAt?: string;
   planValidTill?: string;
   failureReason?: string;
+  invoiceNumber?: string;
+  invoiceDownloaded?: boolean;
+  invoiceDownloadCount?: number;
+  invoiceLastDownloadedAt?: string;
 }
 
 export interface PaymentHistoryResult {
@@ -252,6 +257,22 @@ function normalizePaymentRecord(
       (typeof raw.errorDescription === "string" && raw.errorDescription) ||
       (typeof raw.reason === "string" && raw.reason) ||
       undefined,
+    invoiceNumber:
+      typeof raw.invoiceNumber === "string" && raw.invoiceNumber.trim()
+        ? raw.invoiceNumber.trim()
+        : undefined,
+    invoiceDownloaded:
+      typeof raw.invoiceDownloaded === "boolean" ? raw.invoiceDownloaded : undefined,
+    invoiceDownloadCount:
+      typeof raw.invoiceDownloadCount === "number" &&
+      Number.isFinite(raw.invoiceDownloadCount)
+        ? raw.invoiceDownloadCount
+        : undefined,
+    invoiceLastDownloadedAt:
+      typeof raw.invoiceLastDownloadedAt === "string" &&
+      raw.invoiceLastDownloadedAt.trim()
+        ? raw.invoiceLastDownloadedAt.trim()
+        : undefined,
   };
 }
 
@@ -954,6 +975,136 @@ export async function getAdminPaymentEvents(
       createdAt:
         typeof ev.createdAt === "string" ? ev.createdAt : new Date().toISOString(),
     }));
+}
+
+export class BillingAddressRequiredError extends Error {
+  code: string;
+  constructor(message: string, code = "BILLING_ADDRESS_REQUIRED") {
+    super(message);
+    this.name = "BillingAddressRequiredError";
+    this.code = code;
+  }
+}
+
+export function isBillingAddressRequiredError(
+  err: unknown
+): err is BillingAddressRequiredError {
+  if (err instanceof BillingAddressRequiredError) return true;
+  if (err && typeof err === "object") {
+    const code = (err as { code?: unknown }).code;
+    if (code === "BILLING_ADDRESS_REQUIRED" || code === "INCOMPLETE_BILLING_ADDRESS") {
+      return true;
+    }
+  }
+  return false;
+}
+
+export interface InvoiceConfirmationResult {
+  confirmed: boolean;
+  invoiceNumber?: string;
+  invoiceDownloaded?: boolean;
+  invoiceDownloadCount?: number;
+  invoiceFirstDownloadedAt?: string;
+  invoiceLastDownloadedAt?: string;
+  billingAddress?: BillingAddress;
+  customerGstin?: string;
+  message?: string;
+}
+
+export async function requestInvoiceConfirmation(
+  orderId: string,
+  format: "view" | "pdf" | "html" = "view"
+): Promise<InvoiceConfirmationResult> {
+  if (USE_MOCK) {
+    await waitMock(180);
+    return {
+      confirmed: true,
+      invoiceDownloaded: true,
+      invoiceDownloadCount: 1,
+      invoiceLastDownloadedAt: new Date().toISOString(),
+    };
+  }
+
+  const res = await apiRequest(
+    `/api/v1/payments/${encodeURIComponent(orderId)}/invoice-downloaded`,
+    {
+      method: "POST",
+      body: JSON.stringify({ format }),
+    }
+  );
+
+  if (!res.ok) {
+    const code =
+      (typeof res.data?.code === "string" && res.data.code) ||
+      (typeof (res.data?.error as Record<string, unknown> | undefined)?.code === "string" &&
+        ((res.data.error as Record<string, unknown>).code as string)) ||
+      "";
+    const msg =
+      res.errorMessage ||
+      (typeof res.data?.message === "string" && res.data.message.trim()) ||
+      "Unable to confirm GST invoice with server.";
+
+    if (
+      code === "BILLING_ADDRESS_REQUIRED" ||
+      code === "INCOMPLETE_BILLING_ADDRESS" ||
+      ((res.status === 400 || res.status === 422) && /billing\s*address/i.test(msg))
+    ) {
+      throw new BillingAddressRequiredError(msg, code || "BILLING_ADDRESS_REQUIRED");
+    }
+
+    throw new Error(msg);
+  }
+
+  const d = unwrapPayload(res.data);
+  const payObj =
+    d.payment && typeof d.payment === "object" && !Array.isArray(d.payment)
+      ? (d.payment as Record<string, unknown>)
+      : d;
+  const invObj =
+    d.invoice && typeof d.invoice === "object" && !Array.isArray(d.invoice)
+      ? (d.invoice as Record<string, unknown>)
+      : null;
+
+  const billingAddress = normalizeBillingAddress(
+    res.data.billingAddress ?? d.billingAddress ?? invObj?.billingAddress
+  );
+  const customerGstinRaw =
+    res.data.customerGstin ??
+    d.customerGstin ??
+    invObj?.customerGstin ??
+    d.gstin;
+
+  return {
+    confirmed: res.data.success !== false,
+    invoiceNumber:
+      (typeof invObj?.invoiceNumber === "string" && invObj.invoiceNumber) ||
+      (typeof payObj.invoiceNumber === "string" && payObj.invoiceNumber) ||
+      (typeof d.invoiceNumber === "string" && d.invoiceNumber) ||
+      undefined,
+    invoiceDownloaded:
+      typeof payObj.invoiceDownloaded === "boolean"
+        ? payObj.invoiceDownloaded
+        : true,
+    invoiceDownloadCount:
+      typeof payObj.invoiceDownloadCount === "number"
+        ? payObj.invoiceDownloadCount
+        : undefined,
+    invoiceFirstDownloadedAt:
+      typeof payObj.invoiceFirstDownloadedAt === "string"
+        ? payObj.invoiceFirstDownloadedAt
+        : undefined,
+    invoiceLastDownloadedAt:
+      typeof payObj.invoiceLastDownloadedAt === "string"
+        ? payObj.invoiceLastDownloadedAt
+        : undefined,
+    billingAddress,
+    customerGstin:
+      typeof customerGstinRaw === "string" && customerGstinRaw.trim()
+        ? customerGstinRaw.trim().toUpperCase()
+        : undefined,
+    message:
+      typeof res.data.message === "string" ? res.data.message.trim() : undefined,
+  };
 }
 
 export async function reconcileAdminPayment(

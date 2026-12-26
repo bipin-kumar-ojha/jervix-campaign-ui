@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import {
   AlertCircle,
   Calendar,
@@ -19,6 +20,8 @@ import {
 import { useAuth } from "../context/AuthContext";
 import {
   applyMockSubscriptionActivation,
+  formatBillingAddress,
+  isBillingAddressComplete,
   isSuperAdminAccount,
 } from "../services/authApi";
 import {
@@ -27,7 +30,9 @@ import {
   formatPaymentAmount,
   formatPlanName,
   getPaymentHistory,
+  isBillingAddressRequiredError,
   reconcileOwnPayment,
+  requestInvoiceConfirmation,
   verifySubscriptionPayment,
   type PaymentHistoryRecord,
   type PaymentPricingBreakdown,
@@ -94,6 +99,7 @@ function getDaysRemaining(validTill?: string): number | null {
 
 export default function PlanBillingPage() {
   const { user, refreshProfile } = useAuth();
+  const navigate = useNavigate();
 
   const [payments, setPayments] = useState<PaymentHistoryRecord[]>([]);
   const [storageMode, setStorageMode] = useState<"api" | "local" | "unavailable">("api");
@@ -109,11 +115,13 @@ export default function PlanBillingPage() {
   const [statusFilter, setStatusFilter] = useState<PaymentFilter>("all");
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [activeInvoice, setActiveInvoice] = useState<GstInvoiceData | null>(null);
+  const [confirmingOrderId, setConfirmingOrderId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const superAdmin = isSuperAdminAccount(user);
   const hasActive = superAdmin || Boolean(user?.hasActiveSubscription);
+  const billingComplete = isBillingAddressComplete(user?.billingAddress);
   const daysLeft = getDaysRemaining(user?.planValidTill);
 
   const loadData = useCallback(
@@ -200,27 +208,128 @@ export default function PlanBillingPage() {
     }, 1500);
   };
 
-  const openInvoice = (pay: PaymentHistoryRecord) => {
-    if (!user) return;
-    setActiveInvoice({
-      orderId: pay.orderId,
-      paymentId: pay.paymentId,
-      plan: pay.plan,
-      status: pay.status,
-      method: pay.method,
-      paidAt: pay.paidAt,
-      createdAt: pay.createdAt,
-      planStartedAt: pay.planStartedAt,
-      planValidTill: pay.planValidTill,
-      amountPaise: pay.amountPaise,
-      baseAmountPaise: pay.baseAmount,
-      gstRatePercent: pay.gstRatePercent,
-      gstAmountPaise: pay.gstAmount,
-      currency: pay.currency,
-      customerName: user.name,
-      customerCompany: user.companyName,
-      customerEmail: user.email,
+  const redirectToBillingAddress = (reason?: string) => {
+    navigate("/settings?section=billing", {
+      state: {
+        fromInvoice: true,
+        returnTo: "/plan",
+        notice:
+          reason ||
+          "Please complete your Billing Address (line 1, city, state, state code, and pincode) before generating or downloading a GST invoice.",
+      },
     });
+  };
+
+  const openInvoice = async (pay: PaymentHistoryRecord) => {
+    if (!user || confirmingOrderId) return;
+
+    if (!superAdmin && !isBillingAddressComplete(user.billingAddress)) {
+      redirectToBillingAddress();
+      return;
+    }
+
+    setConfirmingOrderId(pay.orderId);
+    setError(null);
+    setNotice(null);
+    try {
+      const confirmation = await requestInvoiceConfirmation(pay.orderId, "view");
+      if (!confirmation.confirmed) {
+        setError(
+          confirmation.message ||
+            "Invoice could not be confirmed by the server. Please try again."
+        );
+        return;
+      }
+
+      setPayments((prev) =>
+        prev.map((row) =>
+          row.orderId === pay.orderId
+            ? {
+                ...row,
+                invoiceNumber: confirmation.invoiceNumber || row.invoiceNumber,
+                invoiceDownloaded: true,
+                invoiceDownloadCount:
+                  confirmation.invoiceDownloadCount ?? row.invoiceDownloadCount,
+                invoiceLastDownloadedAt:
+                  confirmation.invoiceLastDownloadedAt ?? row.invoiceLastDownloadedAt,
+              }
+            : row
+        )
+      );
+
+      const resolvedAddress = confirmation.billingAddress || user.billingAddress;
+      const resolvedGstin = confirmation.customerGstin || user.customerGstin;
+
+      setActiveInvoice({
+        invoiceNumber: confirmation.invoiceNumber || pay.invoiceNumber,
+        orderId: pay.orderId,
+        paymentId: pay.paymentId,
+        plan: pay.plan,
+        status: pay.status,
+        method: pay.method,
+        paidAt: pay.paidAt,
+        createdAt: pay.createdAt,
+        planStartedAt: pay.planStartedAt,
+        planValidTill: pay.planValidTill,
+        amountPaise: pay.amountPaise,
+        baseAmountPaise: pay.baseAmount,
+        gstRatePercent: pay.gstRatePercent,
+        gstAmountPaise: pay.gstAmount,
+        currency: pay.currency,
+        customerName: user.name,
+        customerCompany: user.companyName,
+        customerEmail: user.email,
+        customerAddress: formatBillingAddress(resolvedAddress) || undefined,
+        customerGstin: resolvedGstin || undefined,
+      });
+    } catch (err) {
+      if (isBillingAddressRequiredError(err)) {
+        redirectToBillingAddress(err.message);
+        return;
+      }
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Unable to confirm GST invoice with the server."
+      );
+    } finally {
+      setConfirmingOrderId(null);
+    }
+  };
+
+  const handleConfirmInvoiceDownload = async (
+    orderId: string,
+    format: "pdf" | "html"
+  ): Promise<boolean> => {
+    try {
+      const confirmation = await requestInvoiceConfirmation(orderId, format);
+      if (!confirmation.confirmed) {
+        return false;
+      }
+      setPayments((prev) =>
+        prev.map((row) =>
+          row.orderId === orderId
+            ? {
+                ...row,
+                invoiceNumber: confirmation.invoiceNumber || row.invoiceNumber,
+                invoiceDownloaded: true,
+                invoiceDownloadCount:
+                  confirmation.invoiceDownloadCount ?? row.invoiceDownloadCount,
+                invoiceLastDownloadedAt:
+                  confirmation.invoiceLastDownloadedAt ?? row.invoiceLastDownloadedAt,
+              }
+            : row
+        )
+      );
+      return true;
+    } catch (err) {
+      if (isBillingAddressRequiredError(err)) {
+        setActiveInvoice(null);
+        redirectToBillingAddress(err.message);
+        return false;
+      }
+      throw err;
+    }
   };
 
   const handleExportCsv = () => {
@@ -738,6 +847,31 @@ export default function PlanBillingPage() {
           </div>
         </div>
 
+        {!superAdmin && !billingComplete && payments.some((p) => isInvoiceEligibleStatus(p.status)) && (
+          <div
+            className="bp-alert"
+            role="status"
+            style={{
+              background: "#fffbeb",
+              borderColor: "#fcd34d",
+              color: "#92400e",
+              marginBottom: "0.9rem",
+            }}
+          >
+            <AlertCircle size={15} />
+            <span>
+              Complete your Billing Address in Profile before generating or downloading GST invoices.{" "}
+              <Link
+                to="/settings?section=billing"
+                state={{ fromInvoice: true, returnTo: "/plan" }}
+                style={{ color: "#92400e", fontWeight: 800, textDecoration: "underline" }}
+              >
+                Add Billing Address →
+              </Link>
+            </span>
+          </div>
+        )}
+
         {loading ? (
           <div className="bp-state">
             <RefreshCw size={18} className="bp-spin" />
@@ -879,11 +1013,16 @@ export default function PlanBillingPage() {
                             <button
                               type="button"
                               className="bp-export-btn"
-                              onClick={() => openInvoice(pay)}
+                              disabled={confirmingOrderId === pay.orderId}
+                              onClick={() => void openInvoice(pay)}
                               title="View & download GST invoice"
                             >
                               <FileText size={13} />
-                              <span>Invoice</span>
+                              <span>
+                                {confirmingOrderId === pay.orderId
+                                  ? "Checking..."
+                                  : "Invoice"}
+                              </span>
                             </button>
                           ) : (
                             <span style={{ color: "#94a3b8", fontSize: "0.74rem" }}>—</span>
@@ -963,10 +1102,15 @@ export default function PlanBillingPage() {
                           type="button"
                           className="bp-export-btn"
                           style={{ marginTop: "0.35rem", justifyContent: "center" }}
-                          onClick={() => openInvoice(pay)}
+                          disabled={confirmingOrderId === pay.orderId}
+                          onClick={() => void openInvoice(pay)}
                         >
                           <FileText size={13} />
-                          <span>Download GST Invoice</span>
+                          <span>
+                            {confirmingOrderId === pay.orderId
+                              ? "Confirming..."
+                              : "Download GST Invoice"}
+                          </span>
                         </button>
                       )}
                     </div>
@@ -982,6 +1126,9 @@ export default function PlanBillingPage() {
         <GstInvoiceModal
           invoice={activeInvoice}
           onClose={() => setActiveInvoice(null)}
+          onConfirmDownload={(format) =>
+            handleConfirmInvoiceDownload(activeInvoice.orderId, format)
+          }
         />
       )}
     </main>

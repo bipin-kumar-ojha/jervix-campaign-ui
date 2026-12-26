@@ -17,6 +17,8 @@ import {
 import { useAuth } from "../../context/AuthContext";
 import {
   applyMockSubscriptionActivation,
+  formatBillingAddress,
+  isBillingAddressComplete,
   isSuperAdminAccount,
 } from "../../services/authApi";
 import {
@@ -25,7 +27,9 @@ import {
   formatPaymentAmount,
   formatPlanName,
   getPaymentHistory,
+  isBillingAddressRequiredError,
   reconcileOwnPayment,
+  requestInvoiceConfirmation,
   verifySubscriptionPayment,
   type PaymentHistoryRecord,
   type PaymentPricingBreakdown,
@@ -97,6 +101,7 @@ export default function BillingPage() {
   const [payments, setPayments] = useState<PaymentHistoryRecord[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [activeInvoice, setActiveInvoice] = useState<GstInvoiceData | null>(null);
+  const [confirmingOrderId, setConfirmingOrderId] = useState<string | null>(null);
   const [checkoutPricing, setCheckoutPricing] = useState<PaymentPricingBreakdown>(
     DEFAULT_PRO_PRICING
   );
@@ -329,6 +334,94 @@ export default function BillingPage() {
   const handleLogout = async () => {
     await logout();
     navigate("/login", { replace: true });
+  };
+
+  const redirectToBillingAddress = (reason?: string) => {
+    navigate("/settings?section=billing", {
+      state: {
+        fromInvoice: true,
+        returnTo: "/billing",
+        notice:
+          reason ||
+          "Please complete your Billing Address (line 1, city, state, state code, and pincode) before generating or downloading a GST invoice.",
+      },
+    });
+  };
+
+  const handleOpenInvoice = async (pay: PaymentHistoryRecord) => {
+    if (confirmingOrderId) return;
+    if (!superAdmin && !isBillingAddressComplete(user.billingAddress)) {
+      redirectToBillingAddress();
+      return;
+    }
+
+    setConfirmingOrderId(pay.orderId);
+    setError(null);
+    try {
+      const confirmation = await requestInvoiceConfirmation(pay.orderId, "view");
+      if (!confirmation.confirmed) {
+        setError(
+          confirmation.message ||
+            "Invoice could not be confirmed by the server. Please try again."
+        );
+        return;
+      }
+
+      const resolvedAddress = confirmation.billingAddress || user.billingAddress;
+      const resolvedGstin = confirmation.customerGstin || user.customerGstin;
+
+      setActiveInvoice({
+        invoiceNumber: confirmation.invoiceNumber || pay.invoiceNumber,
+        orderId: pay.orderId,
+        paymentId: pay.paymentId,
+        plan: pay.plan,
+        status: pay.status,
+        method: pay.method,
+        paidAt: pay.paidAt,
+        createdAt: pay.createdAt,
+        planStartedAt: pay.planStartedAt,
+        planValidTill: pay.planValidTill,
+        amountPaise: pay.amountPaise,
+        baseAmountPaise: pay.baseAmount,
+        gstRatePercent: pay.gstRatePercent,
+        gstAmountPaise: pay.gstAmount,
+        currency: pay.currency,
+        customerName: user.name,
+        customerCompany: user.companyName,
+        customerEmail: user.email,
+        customerAddress: formatBillingAddress(resolvedAddress) || undefined,
+        customerGstin: resolvedGstin || undefined,
+      });
+    } catch (err) {
+      if (isBillingAddressRequiredError(err)) {
+        redirectToBillingAddress(err.message);
+        return;
+      }
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Unable to confirm GST invoice with the server."
+      );
+    } finally {
+      setConfirmingOrderId(null);
+    }
+  };
+
+  const handleConfirmInvoiceDownload = async (
+    orderId: string,
+    format: "pdf" | "html"
+  ): Promise<boolean> => {
+    try {
+      const confirmation = await requestInvoiceConfirmation(orderId, format);
+      return confirmation.confirmed;
+    } catch (err) {
+      if (isBillingAddressRequiredError(err)) {
+        setActiveInvoice(null);
+        redirectToBillingAddress(err.message);
+        return false;
+      }
+      throw err;
+    }
   };
 
   return (
@@ -642,30 +735,15 @@ export default function BillingPage() {
                                 type="button"
                                 className="bill-logout-btn"
                                 style={{ padding: "0.3rem 0.62rem", fontSize: "0.73rem" }}
-                                onClick={() =>
-                                  setActiveInvoice({
-                                    orderId: pay.orderId,
-                                    paymentId: pay.paymentId,
-                                    plan: pay.plan,
-                                    status: pay.status,
-                                    method: pay.method,
-                                    paidAt: pay.paidAt,
-                                    createdAt: pay.createdAt,
-                                    planStartedAt: pay.planStartedAt,
-                                    planValidTill: pay.planValidTill,
-                                    amountPaise: pay.amountPaise,
-                                    baseAmountPaise: pay.baseAmount,
-                                    gstRatePercent: pay.gstRatePercent,
-                                    gstAmountPaise: pay.gstAmount,
-                                    currency: pay.currency,
-                                    customerName: user.name,
-                                    customerCompany: user.companyName,
-                                    customerEmail: user.email,
-                                  })
-                                }
+                                disabled={confirmingOrderId === pay.orderId}
+                                onClick={() => void handleOpenInvoice(pay)}
                               >
                                 <FileText size={13} />
-                                <span>Invoice</span>
+                                <span>
+                                  {confirmingOrderId === pay.orderId
+                                    ? "Checking..."
+                                    : "Invoice"}
+                                </span>
                               </button>
                             ) : (
                               <span style={{ color: "#94a3b8", fontSize: "0.74rem" }}>—</span>
@@ -686,6 +764,9 @@ export default function BillingPage() {
         <GstInvoiceModal
           invoice={activeInvoice}
           onClose={() => setActiveInvoice(null)}
+          onConfirmDownload={(format) =>
+            handleConfirmInvoiceDownload(activeInvoice.orderId, format)
+          }
         />
       )}
     </main>

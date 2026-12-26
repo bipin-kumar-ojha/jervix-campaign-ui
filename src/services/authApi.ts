@@ -49,6 +49,67 @@ export interface AdminUsersSummary {
   totalRevenueINR: number;
 }
 
+export interface BillingAddress {
+  line1: string;
+  city: string;
+  state: string;
+  stateCode: string;
+  pincode: string;
+}
+
+export function normalizeBillingAddress(raw: unknown): BillingAddress | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const obj = raw as Record<string, unknown>;
+  const pick = (keys: string[]) => {
+    for (const k of keys) {
+      const v = obj[k];
+      if (typeof v === "string" && v.trim()) return v.trim();
+    }
+    return "";
+  };
+  const line1 = pick(["line1", "addressLine1", "street", "address"]);
+  const city = pick(["city", "district"]);
+  const state = pick(["state", "stateName"]);
+  const stateCode = pick(["stateCode", "gstStateCode", "code"]).replace(/\D/g, "").slice(0, 2);
+  const pincode = pick(["pincode", "pinCode", "postalCode", "zip"]).replace(/\D/g, "").slice(0, 6);
+  if (!line1 && !city && !state && !stateCode && !pincode) return undefined;
+  return { line1, city, state, stateCode, pincode };
+}
+
+export function isBillingAddressComplete(addr?: Partial<BillingAddress> | null): boolean {
+  if (!addr) return false;
+  const line1 = (addr.line1 || "").trim();
+  const city = (addr.city || "").trim();
+  const state = (addr.state || "").trim();
+  const stateCode = (addr.stateCode || "").trim();
+  const pincode = (addr.pincode || "").trim();
+  return (
+    line1.length >= 3 &&
+    city.length >= 2 &&
+    state.length >= 2 &&
+    /^[0-9]{2}$/.test(stateCode) &&
+    /^[1-9][0-9]{5}$/.test(pincode)
+  );
+}
+
+export function formatBillingAddress(addr?: Partial<BillingAddress> | null): string {
+  if (!addr) return "";
+  const parts: string[] = [];
+  if (addr.line1?.trim()) parts.push(addr.line1.trim());
+  const cityState = [
+    addr.city?.trim(),
+    addr.state?.trim()
+      ? `${addr.state.trim()}${addr.stateCode?.trim() ? ` (${addr.stateCode.trim()})` : ""}`
+      : "",
+  ].filter(Boolean);
+  if (cityState.length) parts.push(cityState.join(", "));
+  const base = parts.join(", ");
+  if (addr.pincode?.trim()) {
+    return base ? `${base} - ${addr.pincode.trim()}` : addr.pincode.trim();
+  }
+  return base;
+}
+
 export interface AuthUser {
   id: string;
   name: string;
@@ -79,6 +140,8 @@ export interface AuthUser {
   payments?: UserPaymentRecord[];
   defaultSenderName?: string;
   defaultSenderEmail?: string;
+  billingAddress?: BillingAddress;
+  customerGstin?: string;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -163,6 +226,9 @@ export interface UpdateProfilePayload {
   companyName: string;
   defaultSenderName?: string;
   defaultSenderEmail?: string;
+  billingAddress?: BillingAddress;
+  customerGstin?: string;
+  gstin?: string;
 }
 
 const MOCK_USERS_KEY = "jervix_campaign_mock_users_v1";
@@ -497,6 +563,12 @@ function normalizeUser(
     defaultSenderEmail:
       (typeof raw?.defaultSenderEmail === "string" && raw.defaultSenderEmail.trim()) ||
       email,
+    billingAddress: normalizeBillingAddress(raw?.billingAddress),
+    customerGstin: (
+      pickOptStr("customerGstin") ||
+      pickOptStr("gstin") ||
+      pickOptStr("billingGstin")
+    )?.toUpperCase(),
     createdAt:
       typeof raw?.createdAt === "string" ? raw.createdAt : new Date().toISOString(),
     updatedAt: pickOptStr("updatedAt"),
@@ -764,6 +836,19 @@ export async function updateUserProfile(
     );
   }
 
+  const normalizedGstin = (payload.customerGstin ?? payload.gstin ?? "")
+    .trim()
+    .toUpperCase();
+  const normalizedAddress = payload.billingAddress
+    ? {
+        line1: payload.billingAddress.line1.trim(),
+        city: payload.billingAddress.city.trim(),
+        state: payload.billingAddress.state.trim(),
+        stateCode: payload.billingAddress.stateCode.trim(),
+        pincode: payload.billingAddress.pincode.trim(),
+      }
+    : undefined;
+
   const nextUser: AuthUser = {
     ...existing.user,
     name: payload.name.trim() || existing.user.name,
@@ -772,6 +857,14 @@ export async function updateUserProfile(
       payload.defaultSenderName?.trim() || existing.user.defaultSenderName,
     defaultSenderEmail:
       payload.defaultSenderEmail?.trim() || existing.user.defaultSenderEmail,
+    billingAddress:
+      normalizedAddress !== undefined
+        ? normalizeBillingAddress(normalizedAddress)
+        : existing.user.billingAddress,
+    customerGstin:
+      payload.customerGstin !== undefined || payload.gstin !== undefined
+        ? normalizedGstin || undefined
+        : existing.user.customerGstin,
   };
 
   if (USE_MOCK) {
@@ -784,9 +877,23 @@ export async function updateUserProfile(
     return nextUser;
   }
 
+  const requestBody: Record<string, unknown> = {
+    name: nextUser.name,
+    companyName: nextUser.companyName,
+    defaultSenderName: nextUser.defaultSenderName,
+    defaultSenderEmail: nextUser.defaultSenderEmail,
+  };
+  if (normalizedAddress !== undefined) {
+    requestBody.billingAddress = normalizedAddress;
+  }
+  if (payload.customerGstin !== undefined || payload.gstin !== undefined) {
+    requestBody.customerGstin = normalizedGstin || "";
+    requestBody.gstin = normalizedGstin || "";
+  }
+
   const res = await apiRequest("/api/v1/auth/profile", {
     method: "PUT",
-    body: JSON.stringify(payload),
+    body: JSON.stringify(requestBody),
   });
 
   if (!res.ok) {
@@ -804,8 +911,14 @@ export async function updateUserProfile(
     companyName: nextUser.companyName,
   });
 
-  saveSession({ ...existing, user });
-  return user;
+  const mergedUser: AuthUser = {
+    ...user,
+    billingAddress: user.billingAddress ?? nextUser.billingAddress,
+    customerGstin: user.customerGstin ?? nextUser.customerGstin,
+  };
+
+  saveSession({ ...existing, user: mergedUser });
+  return mergedUser;
 }
 
 export async function logoutUser(): Promise<void> {

@@ -18,12 +18,16 @@ function formatINR(paise: number): string {
 export default function GstInvoiceModal({
   invoice,
   onClose,
+  onConfirmDownload,
 }: {
   invoice: GstInvoiceData;
   onClose: () => void;
+  onConfirmDownload?: (format: "pdf" | "html") => Promise<boolean>;
 }) {
   const meta = useMemo(() => resolveInvoiceMeta(invoice), [invoice]);
   const [popupBlocked, setPopupBlocked] = useState(false);
+  const [downloadingFormat, setDownloadingFormat] = useState<"pdf" | "html" | null>(null);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -38,12 +42,58 @@ export default function GstInvoiceModal({
     };
   }, [onClose]);
 
-  const handlePrintPdf = () => {
+  const handlePrintPdf = async () => {
+    if (downloadingFormat) return;
+    setDownloadError(null);
+    if (onConfirmDownload) {
+      setDownloadingFormat("pdf");
+      try {
+        const ok = await onConfirmDownload("pdf");
+        if (!ok) {
+          setDownloadError("Invoice download could not be confirmed by the server.");
+          return;
+        }
+      } catch (err) {
+        setDownloadError(
+          err instanceof Error
+            ? err.message
+            : "Invoice download could not be confirmed by the server."
+        );
+        return;
+      } finally {
+        setDownloadingFormat(null);
+      }
+    }
     const opened = printGstInvoice(invoice);
     if (!opened) {
       setPopupBlocked(true);
       downloadGstInvoiceHtml(invoice);
     }
+  };
+
+  const handleDownloadHtml = async () => {
+    if (downloadingFormat) return;
+    setDownloadError(null);
+    if (onConfirmDownload) {
+      setDownloadingFormat("html");
+      try {
+        const ok = await onConfirmDownload("html");
+        if (!ok) {
+          setDownloadError("Invoice download could not be confirmed by the server.");
+          return;
+        }
+      } catch (err) {
+        setDownloadError(
+          err instanceof Error
+            ? err.message
+            : "Invoice download could not be confirmed by the server."
+        );
+        return;
+      } finally {
+        setDownloadingFormat(null);
+      }
+    }
+    downloadGstInvoiceHtml(invoice);
   };
 
   return (
@@ -65,18 +115,24 @@ export default function GstInvoiceModal({
             <button
               type="button"
               className="ginv-btn ginv-btn--ghost"
-              onClick={() => downloadGstInvoiceHtml(invoice)}
+              disabled={downloadingFormat !== null}
+              onClick={() => void handleDownloadHtml()}
             >
               <Download size={14} />
-              <span>Download HTML</span>
+              <span>
+                {downloadingFormat === "html" ? "Confirming..." : "Download HTML"}
+              </span>
             </button>
             <button
               type="button"
               className="ginv-btn ginv-btn--primary"
-              onClick={handlePrintPdf}
+              disabled={downloadingFormat !== null}
+              onClick={() => void handlePrintPdf()}
             >
               <Printer size={14} />
-              <span>Download / Print PDF</span>
+              <span>
+                {downloadingFormat === "pdf" ? "Confirming..." : "Download / Print PDF"}
+              </span>
             </button>
             <button
               type="button"
@@ -90,6 +146,19 @@ export default function GstInvoiceModal({
         </div>
 
         <div className="ginv-body">
+          {downloadError && (
+            <div
+              className="ginv-note"
+              role="alert"
+              style={{
+                background: "#fef2f2",
+                borderColor: "#fecaca",
+                color: "#b91c1c",
+              }}
+            >
+              {downloadError}
+            </div>
+          )}
           {popupBlocked && (
             <div className="ginv-note">
               Your browser blocked the print popup, so we downloaded the invoice file
