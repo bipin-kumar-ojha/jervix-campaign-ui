@@ -772,6 +772,10 @@ const LOCAL_PREVIEW_ASSETS: Record<string, string> = {
     "/assets/vimal-hero-mobility.jpg",
   "https://mail.jervix.com/assets/vimal-prod-sidewheel.jpg":
     "/assets/vimal-prod-sidewheel.jpg",
+  "https://mail.jervix.com/assets/vimal-prod-scooter-kit.jpg":
+    "/assets/vimal-prod-scooter-kit.jpg",
+  "https://mail.jervix.com/assets/vimal-prod-cruiser-kit.jpg":
+    "/assets/vimal-prod-cruiser-kit.jpg",
   "https://mail.jervix.com/assets/vimal-icon-bike.png":
     "/assets/vimal-icon-bike.png",
   "https://mail.jervix.com/assets/vimal-trust-verified.png":
